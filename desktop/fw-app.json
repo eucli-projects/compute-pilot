@@ -1,0 +1,21 @@
+{
+  "type": "desktop-app",
+  "id": "compute-pilot-desktop",
+  "name": "Compute Pilot",
+  "description": "通用插件化远程算力编排客户端（托管 compute-pilotd 服务端与插件自托管 UI）",
+  "versionSource": "src-tauri/tauri.conf.json",
+  "package": {
+    "windowsExecutable": "compute-pilot-desktop.exe",
+    "icon": "assets/icon.svg"
+  },
+  "commands": [
+    {
+      "id": "open-home",
+      "title": "打开 Compute Pilot 插件中心"
+    },
+    {
+      "id": "open-settings",
+      "title": "打开 Compute Pilot 服务器与设置"
+    }
+  ]
+}

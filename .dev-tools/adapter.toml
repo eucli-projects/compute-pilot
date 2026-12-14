@@ -1,0 +1,7 @@
+# 适配器清单（契约 4）：声明开分支时 eucli-cf 在新工作树里改写哪些文件。
+# 开分支时由桌面端启动配置示例生成本分支专属的 launch.local.json（实例名与前端开发服务器端口）。
+contract = 4
+
+[[render]]
+template = "desktop/launch/launch.example.json"
+target   = "desktop/launch/launch.local.json"

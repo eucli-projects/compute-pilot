@@ -1,0 +1,36 @@
+{
+  "listen_addr": "127.0.0.1:8189",
+  "api_key": "",
+  "default_plugin": "comfyui-colab",
+  "plugins": {
+    "comfyui-colab": {
+      "type": "comfyui-colab",
+      "options": {
+        "colab_bin": "colab",
+        "ssh_bin": "ssh",
+        "rclone_bin": "rclone",
+        "rclone_config": "",
+        "drive_remote": "gdrive",
+        "rescue_remote": "",
+        "drive_root": "ComfyUI_Colab",
+        "session_name": "comfy",
+        "ssh_host": "",
+        "default_hardware": "L4",
+        "default_profile": "image",
+        "remote_port": 8188,
+        "default_local_port": 8188,
+        "keep_versions": 3,
+        "local_idle_seconds": 540,
+        "remote_idle_seconds": 780,
+        "remote_grace_seconds": 600,
+        "hard_max_seconds": 10800,
+        "profiles": {
+          "image": {
+            "default_checkpoint": "",
+            "models": []
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,26 @@
+# Internal machine state & task logs (never committed)
+management/
+
+# Local runtime state, secrets, outputs, and logs
+data/
+.env
+*.local.json
+server-config.json
+cli-config.json
+
+# Compiled binaries
+*.exe
+/compute-pilot
+/compute-pilotd
+*.test
+*.out
+
+# Desktop build & local dev outputs
+desktop/node_modules/
+desktop/dist/
+desktop/dist-app/
+desktop/.tmp/
+desktop/src-tauri/target/
+desktop/src-tauri/binaries/
+desktop/dev/dev.local.json
+desktop/launch/launch.local.json

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Compute Pilot Dev",
+  "version": "0.4.0",
+  "identifier": "com.fastwindow.computepilot.dev",
+  "build": {
+    "beforeDevCommand": "pnpm run build:backend && pnpm run build:resources && pnpm run dev",
+    "devUrl": "http://127.0.0.1:1448",
+    "beforeBuildCommand": "pnpm run build:ui",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Compute Pilot Dev",
+        "width": 1120,
+        "height": 740,
+        "decorations": false,
+        "resizable": true,
+        "visible": false,
+        "skipTaskbar": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=10068"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "externalBin": [
+      "binaries/compute-pilotd"
+    ],
+    "resources": {
+      "../assets/": "assets"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico",
+      "icons/icon.png"
+    ]
+  }
+}
