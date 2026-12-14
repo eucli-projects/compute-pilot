@@ -850,23 +850,6 @@ body {
   margin-top: 14px !important;
 }
 
-.pilot-update-card {
-  margin-top: 14px;
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--reference-backdrop);
-  display: grid;
-  gap: 6px;
-}
-
-.pilot-update-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
 .pilot-mono-small {
   margin: 0;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -880,21 +863,6 @@ body {
   color: var(--reference-text-muted);
   font-size: 13px;
   line-height: 1.55;
-}
-
-.reference-error-text {
-  color: var(--reference-danger);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.reference-error-card {
-  padding: 14px 18px;
-  border-radius: 14px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--reference-danger);
-  background: var(--reference-danger-soft);
 }
 
 @keyframes pilot-toast-life {
@@ -921,7 +889,7 @@ body {
   z-index: 60;
   left: 50%;
   bottom: 24px;
-  max-width: min(520px, calc(100vw - 32px));
+  max-width: min(560px, calc(100vw - 32px));
   padding: 10px 12px 10px 16px;
   border-radius: 999px;
   display: inline-flex;
@@ -936,6 +904,12 @@ body {
   animation: pilot-toast-life 3.6s ease forwards;
 }
 
+.pilot-toast-error {
+  background: rgba(185, 28, 28, 0.96);
+  color: #ffffff;
+  animation-duration: 6s;
+}
+
 .pilot-toast:hover {
   animation-play-state: paused;
 }
@@ -946,6 +920,10 @@ body {
   height: 8px;
   border-radius: 999px;
   background: #34d399;
+}
+
+.pilot-toast-error .pilot-toast-dot {
+  background: #fecaca;
 }
 
 .pilot-toast-text {

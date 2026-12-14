@@ -488,6 +488,18 @@ function buildTauriShimScript() {
           case 'server_clear_managed_binary':
             installed = false
             return makeServerStatus()
+          case 'server_check_update':
+            return {
+              currentVersion: installed ? serverVersion : '',
+              latestVersion: serverVersion,
+              updateAvailable: !installed,
+              platformKey: 'windows-x86_64',
+              downloadUrl: 'https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.1/compute-pilotd-windows-x86_64.exe',
+              sha256: '05542bf300d32171d619a60562d4a6c4b1d8f2c9f985e8105b6a297e3270380e',
+              sizeBytes: 8276992,
+              notes: null,
+              checkedAt: 'unix:1797250000',
+            }
           case 'data_dir_status':
           case 'reset_data_dir':
             return dataDirStatus
@@ -850,7 +862,7 @@ async function runScenarioA(browser, binaryPath, pluginPkgDir, staticSrv) {
     assert.equal(await frame.locator('#logBox').isVisible(), true)
     console.log('  [PASS] 10-activity-ledger.png & live logs pane verified')
 
-    // 9. Desktop Settings Page
+    // 9. Desktop Settings Page (zero inputs, zero layout-shifting banners on check update!)
     await page.click('button[aria-label="服务器与设置"]')
     await page.waitForSelector('text=数据目录', { timeout: 5_000 })
     await page.waitForSelector('text=https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json', { timeout: 5_000 })
@@ -858,8 +870,15 @@ async function runScenarioA(browser, binaryPath, pluginPkgDir, staticSrv) {
     assert.equal(inputCount, 0, '服务端在线更新应完全内置，不应在主设置页暴露冗余输入框')
     const dlDisabled = await page.locator('button:has-text("下载并更新服务端")').isDisabled()
     assert.equal(dlDisabled, false, '下载并更新服务端按钮应直接可用')
+    const beforePanelRect = await page.locator('.reference-settings-panel').first().boundingBox()
+    await page.click('button:has-text("检查更新")')
+    await page.waitForSelector('.pilot-toast[role="status"]', { timeout: 5_000 })
+    const afterPanelRect = await page.locator('.reference-settings-panel').first().boundingBox()
+    assert.equal(Math.round(afterPanelRect.y), Math.round(beforePanelRect.y), '点击检查更新弹出 Toast 时设置面板纵向位置不得下移跳动')
+    assert.equal(Math.round(afterPanelRect.height), Math.round(beforePanelRect.height), '点击检查更新后设置面板高度不得撑开跳动')
+    assert.equal(await page.locator('.reference-error-card, .pilot-notice-card').count(), 0, '全站禁止残留顶栏内联占位提示块')
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '11-desktop-settings.png') })
-    console.log('  [PASS] 11-desktop-settings.png verified (zero manual inputs, built-in official channel active)')
+    console.log('  [PASS] 11-desktop-settings.png verified (0px shift on check-update + floating Toast + zero inline banners)')
 
     assert.deepEqual(errors, [], `Scenario A 捕获到运行时/网络错误:\n${errors.join('\n')}`)
   } catch (err) {

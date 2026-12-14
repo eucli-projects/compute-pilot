@@ -48,6 +48,7 @@ function errorMessage(error: unknown, fallback: string): string {
 type ToastNotice = {
   id: number
   text: string
+  tone: 'success' | 'error'
 }
 
 function App() {
@@ -63,26 +64,28 @@ function App() {
   const [instancesState, setInstancesState] = React.useState<InstancesResponse | null>(null)
   const [storeCatalog, setStoreCatalog] = React.useState<StoreCatalogResponse | null>(null)
   const [storeLoading, setStoreLoading] = React.useState(false)
-  const [storeError, setStoreError] = React.useState<string | null>(null)
   const [installingPluginId, setInstallingPluginId] = React.useState<string | null>(null)
   const [health, setHealth] = React.useState<Record<string, unknown> | null>(null)
   const [recentLogs, setRecentLogs] = React.useState<string[]>([])
   const [client, setClient] = React.useState<DirectClient | null>(null)
   const [phase, setPhase] = React.useState<BackendPhase>('starting')
   const [busy, setBusy] = React.useState(false)
-  const [error, setError] = React.useState<string | null>(null)
   const [toast, setToast] = React.useState<ToastNotice | null>(null)
   const toastSeqRef = React.useRef(0)
   const readyRef = React.useRef(false)
 
-  const setNotice = React.useCallback((text: string | null) => {
+  const setNotice = React.useCallback((text: string | null, tone: 'success' | 'error' = 'success') => {
     if (!text) {
       setToast(null)
       return
     }
     toastSeqRef.current += 1
-    setToast({ id: toastSeqRef.current, text })
+    setToast({ id: toastSeqRef.current, text, tone })
   }, [])
+
+  const showError = React.useCallback((text: string) => {
+    setNotice(text, 'error')
+  }, [setNotice])
 
   const markAppReady = React.useCallback(() => {
     if (readyRef.current) return
@@ -140,7 +143,6 @@ function App() {
 
   const connect = React.useCallback(async (options?: { restartBackend?: boolean }) => {
     setBusy(true)
-    setError(null)
     setNotice(null)
     setPhase('starting')
     client?.close()
@@ -154,12 +156,12 @@ function App() {
       await refreshHostState()
     } catch (e) {
       setPhase('failed')
-      setError(errorMessage(e, '连接 compute-pilotd 服务端失败'))
+      showError(errorMessage(e, '连接 compute-pilotd 服务端失败'))
       await refreshHostState()
     } finally {
       setBusy(false)
     }
-  }, [client, loadSnapshot, refreshHostState])
+  }, [client, loadSnapshot, refreshHostState, setNotice, showError])
 
   // Effect 1: 通知宿主应用就绪 + 监听插件 iframe 发起的安全外链请求
   React.useEffect(() => {
@@ -197,7 +199,7 @@ function App() {
         setPlugins(null)
         setInstancesState(null)
         setStoreCatalog(null)
-        setError(null)
+        setNotice(null)
         setPhase('not_installed')
         return
       }
@@ -256,7 +258,6 @@ function App() {
   const handleStopInstance = React.useCallback(async (pluginId: string, instanceId: string) => {
     if (!client) return
     setBusy(true)
-    setError(null)
     try {
       const next = await client.request<InstancesResponse>('pilot.stop', {
         plugin_id: pluginId,
@@ -264,16 +265,16 @@ function App() {
         reason: 'desktop-user-stop',
       })
       setInstancesState(next)
+      setNotice(`已停止实例「${instanceId}」。`)
     } catch (e) {
-      setError(errorMessage(e, '停止实例失败'))
+      showError(errorMessage(e, '停止实例失败'))
     } finally {
       setBusy(false)
     }
-  }, [client])
+  }, [client, setNotice, showError])
 
   const handleStartServer = React.useCallback(async () => {
     setBusy(true)
-    setError(null)
     setNotice(null)
     try {
       const next = await startManagedServer()
@@ -282,15 +283,14 @@ function App() {
       setNotice('服务端已启动并重新连接。')
     } catch (e) {
       setPhase('failed')
-      setError(errorMessage(e, '启动服务端失败'))
+      showError(errorMessage(e, '启动服务端失败'))
     } finally {
       setBusy(false)
     }
-  }, [connect, setNotice, syncServerStatus])
+  }, [connect, setNotice, showError, syncServerStatus])
 
   const handleStopServer = React.useCallback(async () => {
     setBusy(true)
-    setError(null)
     setNotice(null)
     client?.close()
     setClient(null)
@@ -301,15 +301,14 @@ function App() {
       setPhase('stopped')
       setNotice('托管服务端已停止。')
     } catch (e) {
-      setError(errorMessage(e, '停止服务端失败'))
+      showError(errorMessage(e, '停止服务端失败'))
     } finally {
       setBusy(false)
     }
-  }, [client, setNotice, syncServerStatus])
+  }, [client, setNotice, showError, syncServerStatus])
 
   const handleCheckUpdate = React.useCallback(async () => {
     setBusy(true)
-    setError(null)
     setNotice(null)
     try {
       const result = await checkServerUpdate()
@@ -323,15 +322,14 @@ function App() {
       )
       await refreshHostState()
     } catch (e) {
-      setError(errorMessage(e, '检查服务端更新失败'))
+      showError(errorMessage(e, '检查服务端更新失败'))
     } finally {
       setBusy(false)
     }
-  }, [refreshHostState, setNotice])
+  }, [refreshHostState, setNotice, showError])
 
   const handleDownloadUpdate = React.useCallback(async () => {
     setBusy(true)
-    setError(null)
     setNotice(null)
     client?.close()
     setClient(null)
@@ -341,16 +339,15 @@ function App() {
       await connect()
       setNotice(`已下载并切换到服务端 v${next.runningVersion}。`)
     } catch (e) {
-      setError(errorMessage(e, '下载并更新服务端失败'))
+      showError(errorMessage(e, '下载并更新服务端失败'))
       await refreshHostState()
     } finally {
       setBusy(false)
     }
-  }, [client, connect, refreshHostState, setNotice, syncServerStatus])
+  }, [client, connect, refreshHostState, setNotice, showError, syncServerStatus])
 
   const handleClearManagedBinary = React.useCallback(async () => {
     setBusy(true)
-    setError(null)
     setNotice(null)
     client?.close()
     setClient(null)
@@ -363,17 +360,16 @@ function App() {
       setPhase('not_installed')
       setNotice('已移除本地服务端；可随时从官方静态索引重新一键下载。')
     } catch (e) {
-      setError(errorMessage(e, '移除本地服务端失败'))
+      showError(errorMessage(e, '移除本地服务端失败'))
       await refreshHostState()
     } finally {
       setBusy(false)
     }
-  }, [client, refreshHostState, setNotice, syncServerStatus])
+  }, [client, refreshHostState, setNotice, showError, syncServerStatus])
 
   const handlePickDataDir = React.useCallback(async () => {
     if (!isTauriRuntime()) return
     setBusy(true)
-    setError(null)
     setNotice(null)
     client?.close()
     setClient(null)
@@ -395,16 +391,15 @@ function App() {
       }
     } catch (e) {
       setPhase('failed')
-      setError(errorMessage(e, '切换数据目录失败'))
+      showError(errorMessage(e, '切换数据目录失败'))
       await refreshHostState()
     } finally {
       setBusy(false)
     }
-  }, [client, connect, refreshHostState, setNotice])
+  }, [client, connect, refreshHostState, setNotice, showError])
 
   const handleResetDataDir = React.useCallback(async () => {
     setBusy(true)
-    setError(null)
     setNotice(null)
     client?.close()
     setClient(null)
@@ -423,12 +418,12 @@ function App() {
         setNotice('已恢复默认便携数据目录并重启服务端。')
       }
     } catch (e) {
-      setError(errorMessage(e, '恢复默认数据目录失败'))
+      showError(errorMessage(e, '恢复默认数据目录失败'))
       await refreshHostState()
     } finally {
       setBusy(false)
     }
-  }, [client, connect, refreshHostState, setNotice])
+  }, [client, connect, refreshHostState, setNotice, showError])
 
   const requestStoreCatalog = React.useCallback(async (activeClient: DirectClient): Promise<StoreCatalogResponse> => {
     try {
@@ -470,22 +465,19 @@ function App() {
   const handleLoadStoreCatalog = React.useCallback(async () => {
     if (!client) return
     setStoreLoading(true)
-    setStoreError(null)
     try {
       const next = await requestStoreCatalog(client)
       setStoreCatalog(next)
     } catch (e) {
-      setStoreError(errorMessage(e, '读取场景插件商店静态索引失败'))
+      showError(errorMessage(e, '读取场景插件商店静态索引失败'))
     } finally {
       setStoreLoading(false)
     }
-  }, [client, requestStoreCatalog])
+  }, [client, requestStoreCatalog, showError])
 
   const handleInstallStorePlugin = React.useCallback(async (pluginId: string) => {
     if (!client) return
     setInstallingPluginId(pluginId)
-    setStoreError(null)
-    setError(null)
     setNotice(null)
     try {
       const nextPlugins = await requestStoreInstall(client, pluginId)
@@ -495,11 +487,11 @@ function App() {
       const refreshed = await requestStoreCatalog(client).catch(() => null)
       if (refreshed) setStoreCatalog(refreshed)
     } catch (e) {
-      setStoreError(errorMessage(e, `安装场景插件 ${pluginId} 失败`))
+      showError(errorMessage(e, `安装场景插件 ${pluginId} 失败`))
     } finally {
       setInstallingPluginId(null)
     }
-  }, [client, requestStoreCatalog, requestStoreInstall, setNotice])
+  }, [client, requestStoreCatalog, requestStoreInstall, setNotice, showError])
 
   const handleRefresh = React.useCallback(async () => {
     if (!client) {
@@ -507,16 +499,15 @@ function App() {
       return
     }
     setBusy(true)
-    setError(null)
     try {
       await loadSnapshot(client)
       await refreshHostState()
     } catch (e) {
-      setError(errorMessage(e, '刷新状态失败'))
+      showError(errorMessage(e, '刷新状态失败'))
     } finally {
       setBusy(false)
     }
-  }, [client, connect, loadSnapshot, refreshHostState])
+  }, [client, connect, loadSnapshot, refreshHostState, showError])
 
   const openPlugin = React.useCallback((plugin: PluginSummary) => {
     setPluginReloadNonce(0)
@@ -553,14 +544,12 @@ function App() {
           <HomePage
             phase={phase}
             busy={busy}
-            error={error}
             dataStatus={dataStatus}
             serverStatus={serverStatus}
             plugins={plugins}
             instancesState={instancesState}
             storeCatalog={storeCatalog}
             storeLoading={storeLoading}
-            storeError={storeError}
             installingPluginId={installingPluginId}
             onOpenPlugin={openPlugin}
             onOpenExternal={url => void openExternalUrl(url).catch(() => {})}
@@ -595,7 +584,6 @@ function App() {
             recentLogs={recentLogs}
             phase={phase}
             busy={busy}
-            error={error}
             onCheckUpdate={handleCheckUpdate}
             onDownloadUpdate={handleDownloadUpdate}
             onClearManagedBinary={handleClearManagedBinary}
@@ -611,9 +599,9 @@ function App() {
       {toast ? (
         <div
           key={toast.id}
-          className="pilot-toast"
-          role="status"
-          aria-live="polite"
+          className={`pilot-toast pilot-toast-${toast.tone}`}
+          role={toast.tone === 'error' ? 'alert' : 'status'}
+          aria-live={toast.tone === 'error' ? 'assertive' : 'polite'}
           onAnimationEnd={event => {
             if (event.animationName === 'pilot-toast-life') setToast(null)
           }}

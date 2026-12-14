@@ -31,7 +31,6 @@ type SettingsPageProps = {
   recentLogs: string[]
   phase: BackendPhase
   busy: boolean
-  error: string | null
   onCheckUpdate: () => Promise<void> | void
   onDownloadUpdate: () => Promise<void> | void
   onClearManagedBinary: () => Promise<void> | void
@@ -70,7 +69,6 @@ export function SettingsPage(props: SettingsPageProps) {
     recentLogs,
     phase,
     busy,
-    error,
     onCheckUpdate,
     onDownloadUpdate,
     onClearManagedBinary,
@@ -103,8 +101,6 @@ export function SettingsPage(props: SettingsPageProps) {
     <section className="reference-settings-page" aria-label="服务器与客户端设置">
       <div className="pilot-shell-container">
         <SettingsTabs items={SETTINGS_TABS} value={activeTab} onChange={setActiveTab} ariaLabel="设置分类" />
-
-        {error ? <div className="reference-error-card" role="alert">{error}</div> : null}
 
         {renderPanel('server', (
           <div className="reference-settings-stack">
@@ -148,9 +144,20 @@ export function SettingsPage(props: SettingsPageProps) {
               <dl className="pilot-update-dl">
                 <FieldValue label="更新通道" value="官方静态索引（客户端内置）" />
                 <FieldValue label="索引地址" value={<span className="pilot-mono-small">{effectiveIndexUrl}</span>} />
-                {serverStatus?.config.lastKnownLatest ? (
-                  <FieldValue label="最近检出" value={`v${serverStatus.config.lastKnownLatest}`} />
-                ) : null}
+                <FieldValue
+                  label="远端版本"
+                  value={
+                    updateCheck
+                      ? !updateCheck.currentVersion
+                        ? `v${updateCheck.latestVersion}（可一键安装）`
+                        : updateCheck.updateAvailable
+                          ? `v${updateCheck.latestVersion}（发现新版）`
+                          : `v${updateCheck.latestVersion}（已是最新）`
+                      : serverStatus?.config.lastKnownLatest
+                        ? `v${serverStatus.config.lastKnownLatest}`
+                        : '尚未检查'
+                  }
+                />
               </dl>
 
               <div className="reference-actions">
@@ -164,25 +171,6 @@ export function SettingsPage(props: SettingsPageProps) {
                   {serverStatus?.serverInstalled ? '下载并更新服务端' : '一键下载并安装服务端'}
                 </button>
               </div>
-
-              {updateCheck ? (
-                <div className="pilot-update-card">
-                  <div className="pilot-update-head">
-                    <strong>
-                      {!updateCheck.currentVersion
-                        ? `可安装官方版本 v${updateCheck.latestVersion}`
-                        : updateCheck.updateAvailable
-                          ? `发现新版本 v${updateCheck.latestVersion}`
-                          : `当前已是最新版本（v${updateCheck.latestVersion}）`}
-                    </strong>
-                    <span className="pilot-subtle">
-                      {updateCheck.currentVersion ? `当前 v${updateCheck.currentVersion} · ` : ''}{updateCheck.platformKey}
-                    </span>
-                  </div>
-                  {updateCheck.notes ? <p className="pilot-subtle">{updateCheck.notes}</p> : null}
-                  {updateCheck.sha256 ? <p className="pilot-mono-small">SHA-256: {updateCheck.sha256}</p> : null}
-                </div>
-              ) : null}
             </article>
           </div>
         ))}
@@ -197,9 +185,17 @@ export function SettingsPage(props: SettingsPageProps) {
               <dl>
                 <FieldValue label="当前目录" value={dataStatus?.dataDir || '读取中'} />
                 <FieldValue label="默认目录" value={dataStatus?.defaultDataDir || '读取中'} />
-                <FieldValue label="可写状态" value={dataStatus?.writable ? '可写' : '不可写或未知'} />
+                <FieldValue
+                  label="可写状态"
+                  value={
+                    dataStatus?.writable
+                      ? '可写'
+                      : dataStatus?.error
+                        ? `不可写（${dataStatus.error}）`
+                        : '不可写或未知'
+                  }
+                />
               </dl>
-              {dataStatus?.error ? <p className="reference-error-text">{dataStatus.error}</p> : null}
               <div className="reference-actions">
                 <button type="button" onClick={onPickDataDir} disabled={busy}>选择数据目录</button>
                 {dataStatus?.configuredDataDir ? (
