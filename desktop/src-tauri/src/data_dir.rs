@@ -1,9 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
 
-const CONFIG_FILE: &str = "compute-pilot-desktop-settings.json";
+const CONFIG_FILE: &str = "desktop-settings.json";
 const WRITE_TEST_FILE: &str = ".compute-pilot-write-test";
 
 #[derive(Clone, Serialize)]
@@ -26,11 +25,11 @@ pub(crate) fn default_data_dir() -> Result<PathBuf, String> {
     crate::app_layout::default_data_dir()
 }
 
-pub(crate) fn resolve_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn resolve_data_dir(_app: &tauri::AppHandle) -> Result<PathBuf, String> {
     if let Some(overridden) = crate::launch_config::current().data_dir_override() {
         return Ok(overridden.join("data"));
     }
-    if let Some(configured) = load_settings(app)?
+    if let Some(configured) = load_settings()?
         .data_dir
         .map(PathBuf::from)
         .filter(|path| !path.as_os_str().is_empty())
@@ -41,7 +40,7 @@ pub(crate) fn resolve_data_dir(app: &tauri::AppHandle) -> Result<PathBuf, String
 }
 
 pub(crate) fn data_dir_status(
-    app: &tauri::AppHandle,
+    _app: &tauri::AppHandle,
     runtime_error: Option<String>,
 ) -> Result<DataDirStatus, String> {
     if let Some(overridden) = crate::launch_config::current().data_dir_override() {
@@ -57,7 +56,7 @@ pub(crate) fn data_dir_status(
             error: runtime_error.or(writable_error),
         });
     }
-    let settings = load_settings(app)?;
+    let settings = load_settings()?;
     let configured = settings
         .data_dir
         .map(PathBuf::from)
@@ -77,20 +76,24 @@ pub(crate) fn data_dir_status(
     })
 }
 
-pub(crate) fn save_data_dir(app: &tauri::AppHandle, data_dir: &Path) -> Result<(), String> {
+pub(crate) fn save_data_dir(_app: &tauri::AppHandle, data_dir: &Path) -> Result<(), String> {
     ensure_writable_dir(data_dir)?;
     let settings = DesktopSettings {
         data_dir: Some(data_dir.display().to_string()),
     };
-    write_settings(app, &settings)
+    write_settings(&settings)
 }
 
-pub(crate) fn clear_data_dir(app: &tauri::AppHandle) -> Result<(), String> {
-    write_settings(app, &DesktopSettings::default())
+pub(crate) fn clear_data_dir(_app: &tauri::AppHandle) -> Result<(), String> {
+    let path = settings_path()?;
+    if path.is_file() {
+        std::fs::remove_file(&path).map_err(|e| format!("重置数据目录配置失败: {e}"))?;
+    }
+    Ok(())
 }
 
-fn write_settings(app: &tauri::AppHandle, settings: &DesktopSettings) -> Result<(), String> {
-    let config_path = settings_path(app)?;
+fn write_settings(settings: &DesktopSettings) -> Result<(), String> {
+    let config_path = settings_path()?;
     if let Some(parent) = config_path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }
@@ -110,8 +113,8 @@ pub(crate) fn ensure_writable_dir(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn load_settings(app: &tauri::AppHandle) -> Result<DesktopSettings, String> {
-    let path = settings_path(app)?;
+fn load_settings() -> Result<DesktopSettings, String> {
+    let path = settings_path()?;
     if !path.is_file() {
         return Ok(DesktopSettings::default());
     }
@@ -119,9 +122,20 @@ fn load_settings(app: &tauri::AppHandle) -> Result<DesktopSettings, String> {
     serde_json::from_str(&text).map_err(|e| format!("解析数据目录配置失败: {e}"))
 }
 
-fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_config_dir()
-        .map(|dir| dir.join(CONFIG_FILE))
-        .map_err(|e| format!("读取 App 配置目录失败: {e}"))
+/// 纯便携实例级配置文件：严格落盘在当前实例根目录下，严禁写入系统全局 AppData 目录造成多实例串味。
+fn settings_path() -> Result<PathBuf, String> {
+    Ok(crate::launch_config::current()
+        .instance_root()?
+        .join(CONFIG_FILE))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn production_data_dir_never_uses_global_appdata() {
+        let src = include_str!("data_dir.rs");
+        let prod = src.split("#[cfg(test)]").next().unwrap_or("");
+        assert!(!prod.contains("app_config_dir"), "data_dir.rs 禁止读写全局 app_config_dir");
+        assert!(!prod.contains("app_data_dir"), "data_dir.rs 禁止读写全局 app_data_dir");
+    }
 }

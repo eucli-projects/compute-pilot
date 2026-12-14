@@ -17,12 +17,12 @@
 | :--- | :--- | :--- |
 | **`compute-pilotd`（中心服务端）** | 常驻本机微内核宿主 | 仅绑定 `127.0.0.1`；自动扫描并拉起 `<dataDir>/installed-plugins/*` 中的外置插件进程、隔离每个插件的私有数据目录、统一鉴权与 CORS、反向代理 `/api/plugins/<id>/*` 与 `/plugins/<id>/ui/*`、提供 `/ws` 双向 RPC 与实时广播、提供 `/api/store/*` 静态索引查询与校验安装 |
 | **`compute-pilot`（薄 CLI）** | 无状态命令行客户端 | 通过 HTTP 调用 `compute-pilotd` 执行启停、状态查询与插件动作；严禁内嵌业务编排逻辑 |
-| **`compute-pilot-desktop`（桌面客户端）** | 托管服务端与插件 UI 的 GUI 外壳 | 负责通过静态 `catalog.json` 检查、校验 SHA-256 并更新 `compute-pilotd` 侧车、在首页展示已安装插件卡片与活跃实例、承载插件自托管页面 |
+| **`compute-pilot-desktop`（桌面客户端）** | 纯轻量外壳与插件 UI 承载端 | 独立发布至 Fast Window 商店，安装包不随包夹带服务端；首次运行引导用户从内置官方 `catalog.json` 下载、校验字节大小与 SHA-256 并启动 `compute-pilotd`，支持在线更新、内置「场景插件商店」与承载插件自托管页面 |
 | **外置场景插件包** | 独立发布的可执行自治单元 | 随 `plugin.json` 安装至便携数据目录，通过本机回环 HTTP+JSON+NDJSON 协议（v1）与宿主通信，可按版本独立发布、下载、升级与替换 |
 
 ## 三、数据落点与安全红线
 
-- 所有运行状态严格锚定在受控便携数据目录（`FW_APP_DATA_DIR` 或显式 `--data-dir`），绝不污染工作目录。
-- 插件包落点在 `<dataDir>/installed-plugins/<id>/`，插件运行私有数据隔离在 `<dataDir>/plugins/<id>/`，二者分离确保升级插件二进制绝不丢失用户数据与凭据。
+- 所有运行状态严格锚定在应用自带便携数据目录（`FW_APP_DATA_DIR` 或实例根目录下的 `data/`），绝不读写系统全局 `AppData` 或污染工作目录。
+- 托管服务端落点在 `<dataDir>/server/`，插件包落点在 `<dataDir>/installed-plugins/<id>/`，插件运行私有数据隔离在 `<dataDir>/plugins/<id>/`，三层分离确保全新安装纯净空白且升级绝不丢失用户数据与凭据。
 - 静态索引下载强制执行来源白名单、字节长度核对、SHA-256 校验与防路径穿越解压。
 - 公开源码、发布包装脚本与对外文档中严禁硬编码私人账号、密钥或本机绝对路径；GitHub 发布事务统一委托给 `eucli-release`。

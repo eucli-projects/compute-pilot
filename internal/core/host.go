@@ -200,6 +200,14 @@ func (h *Host) InstallPlugin(ctx context.Context, pluginID, overrideURL string) 
 
 	disc, err := cli.Install(ctx, pluginID)
 	if err != nil {
+		// If download/verification failed after shutting down an existing plugin, restore it cleanly.
+		if old != nil {
+			if existing, dErr := plugin.LoadExternalPackage(filepath.Join(h.layout.DataDir, "installed-plugins", pluginID)); dErr == nil {
+				entry := h.cfg.Plugins[pluginID]
+				restored := plugin.NewExternalPlugin(existing.Manifest.ID, existing.ExecutablePath, existing.WorkflowsDir, entry.Options)
+				_ = h.mountPlugin(ctx, existing.Manifest.ID, restored)
+			}
+		}
 		return protocol.PluginsResponse{}, err
 	}
 	entry := h.cfg.Plugins[pluginID]
@@ -226,8 +234,14 @@ func (h *Host) WorkflowsDir() string {
 }
 
 func (h *Host) Shutdown(ctx context.Context) error {
-	var firstErr error
+	h.pluginMu.RLock()
+	snapshot := make(map[string]plugin.ScenarioPlugin, len(h.plugins))
 	for id, p := range h.plugins {
+		snapshot[id] = p
+	}
+	h.pluginMu.RUnlock()
+	var firstErr error
+	for id, p := range snapshot {
 		if err := p.Shutdown(ctx); err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("shutdown plugin %q: %w", id, err)
 		}
@@ -331,9 +345,15 @@ func (h *Host) Plugins() protocol.PluginsResponse {
 }
 
 func (h *Host) Instances() protocol.InstancesResponse {
+	h.pluginMu.RLock()
+	snapshot := make(map[string]plugin.ScenarioPlugin, len(h.plugins))
+	for id, p := range h.plugins {
+		snapshot[id] = p
+	}
+	h.pluginMu.RUnlock()
 	all := make([]protocol.InstanceSummary, 0)
 	active := 0
-	for id, p := range h.plugins {
+	for id, p := range snapshot {
 		for _, inst := range p.Instances() {
 			if strings.TrimSpace(inst.PluginID) == "" {
 				inst.PluginID = id

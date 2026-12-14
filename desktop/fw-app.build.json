@@ -16,10 +16,6 @@
           "to": "compute-pilot-desktop.exe"
         },
         {
-          "from": "src-tauri/binaries/compute-pilotd-x86_64-pc-windows-msvc.exe",
-          "to": "compute-pilotd.exe"
-        },
-        {
           "from": "src-tauri/target/resources/assets",
           "to": "assets"
         }
@@ -38,10 +34,6 @@
         {
           "from": "src-tauri/target/debug/compute-pilot-desktop.exe",
           "to": "compute-pilot-desktop.exe"
-        },
-        {
-          "from": "src-tauri/binaries/compute-pilotd-x86_64-pc-windows-msvc.exe",
-          "to": "compute-pilotd.exe"
         },
         {
           "from": "src-tauri/target/resources/assets",

@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
-use tauri::Manager;
 use tokio::process::Command;
 
-const MANAGER_CONFIG_FILE: &str = "compute-pilot-server-manager.json";
+use crate::data_dir;
+
+const MANAGER_CONFIG_FILE: &str = "server-manager.json";
 const SERVER_SUBDIR: &str = "server";
-const DEFAULT_SERVER_INDEX_URL: &str =
+pub(crate) const DEFAULT_SERVER_INDEX_URL: &str =
     "https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json";
 const SERVER_CATALOG_ID: &str = "compute-pilotd";
 
@@ -48,6 +49,7 @@ pub(crate) struct ServerUpdateCheckResult {
     pub(crate) platform_key: String,
     pub(crate) download_url: String,
     pub(crate) sha256: Option<String>,
+    pub(crate) size_bytes: Option<u64>,
     pub(crate) notes: Option<String>,
     pub(crate) checked_at: String,
 }
@@ -133,53 +135,36 @@ pub(crate) fn save_config(
 }
 
 pub(crate) fn managed_binary_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    let base = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("读取 App 数据目录失败: {e}"))?;
+    let base = data_dir::resolve_data_dir(app)?;
     Ok(base.join(SERVER_SUBDIR).join(server_exe_name()))
 }
 
-pub(crate) fn resolve_server_binary(app: &tauri::AppHandle) -> Result<ResolvedServerBinary, String> {
+/// 纯轻量外壳仅从当前便携数据目录的 `server/` 托管目录（或显式自定义路径）解析服务端，
+/// 严禁随包夹带或自动回退读取程序同级目录的内置服务端，确保全新安装处于干净的未安装态。
+pub(crate) fn resolve_server_binary(
+    app: &tauri::AppHandle,
+) -> Result<Option<ResolvedServerBinary>, String> {
     let config = load_config(app).unwrap_or_default();
     let custom = config.custom_binary_path.trim();
     if !custom.is_empty() {
         let custom_path = PathBuf::from(custom);
         if custom_path.is_file() {
-            return Ok(ResolvedServerBinary {
+            return Ok(Some(ResolvedServerBinary {
                 path: custom_path,
                 source: "custom",
-            });
+            }));
         }
     }
 
-    if let Ok(managed) = managed_binary_path(app) {
-        if managed.is_file() {
-            return Ok(ResolvedServerBinary {
-                path: managed,
-                source: "managed",
-            });
-        }
+    let managed = managed_binary_path(app)?;
+    if managed.is_file() {
+        return Ok(Some(ResolvedServerBinary {
+            path: managed,
+            source: "managed",
+        }));
     }
 
-    let exe_name = server_exe_name();
-    let candidates = [
-        std::env::current_exe()
-            .ok()
-            .and_then(|path| path.parent().map(|dir| dir.join(exe_name))),
-        app.path().resource_dir().ok().map(|dir| dir.join(exe_name)),
-    ];
-
-    for candidate in candidates.into_iter().flatten() {
-        if candidate.is_file() {
-            return Ok(ResolvedServerBinary {
-                path: candidate,
-                source: "bundled",
-            });
-        }
-    }
-
-    Err(format!("compute-pilotd 服务端可执行文件不存在: {exe_name}"))
+    Ok(None)
 }
 
 pub(crate) async fn check_update(
@@ -205,6 +190,7 @@ pub(crate) async fn download_update_to_staging(
     app: &tauri::AppHandle,
     download_url: &str,
     expected_sha256: Option<&str>,
+    expected_size_bytes: Option<u64>,
 ) -> Result<(PathBuf, PathBuf), String> {
     let target = managed_binary_path(app)?;
     if let Some(parent) = target.parent() {
@@ -218,6 +204,15 @@ pub(crate) async fn download_update_to_staging(
     if meta.len() == 0 {
         let _ = fs::remove_file(&staged);
         return Err("下载的服务端文件为空".to_string());
+    }
+    if let Some(expected_size) = expected_size_bytes.filter(|&n| n > 0) {
+        if meta.len() != expected_size {
+            let _ = fs::remove_file(&staged);
+            return Err(format!(
+                "服务端安装包字节长度校验失败: 期望 {expected_size}，实际 {}",
+                meta.len()
+            ));
+        }
     }
 
     if let Some(expected) = expected_sha256.map(str::trim).filter(|s| !s.is_empty()) {
@@ -275,10 +270,8 @@ pub(crate) fn clear_managed_binary(app: &tauri::AppHandle) -> Result<(), String>
 }
 
 fn manager_config_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
-    app.path()
-        .app_config_dir()
-        .map(|dir| dir.join(MANAGER_CONFIG_FILE))
-        .map_err(|e| format!("读取 App 配置目录失败: {e}"))
+    let base = data_dir::resolve_data_dir(app)?;
+    Ok(base.join(SERVER_SUBDIR).join(MANAGER_CONFIG_FILE))
 }
 
 fn parse_release_index(
@@ -319,7 +312,6 @@ fn parse_release_index(
     if download_url.is_empty() {
         return Err(format!("平台 {platform_key} 的下载地址为空"));
     }
-    let _ = artifact.size_bytes;
     Ok(ServerUpdateCheckResult {
         current_version: current_version.trim().to_string(),
         latest_version: latest.clone(),
@@ -327,6 +319,7 @@ fn parse_release_index(
         platform_key: platform_key.to_string(),
         download_url,
         sha256: artifact.sha256.clone(),
+        size_bytes: artifact.size_bytes,
         notes,
         checked_at: now_unix_iso_like(),
     })
@@ -684,5 +677,28 @@ mod tests {
         assert!(validate_download_url("https://github.com/org/repo/releases/download/v1/bin").is_ok());
         assert!(validate_download_url("http://127.0.0.1:8080/index.json").is_ok());
         assert!(validate_download_url("http://example.com/insecure.exe").is_err());
+    }
+
+    #[test]
+    fn default_server_index_points_to_static_catalog() {
+        assert_eq!(
+            DEFAULT_SERVER_INDEX_URL,
+            "https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json"
+        );
+    }
+
+    #[test]
+    fn clean_install_empty_version_always_detects_remote_release() {
+        assert!(is_newer_version("", "0.4.1"));
+        assert!(is_newer_version("   ", "0.4.0"));
+    }
+
+    #[test]
+    fn production_server_updater_never_uses_global_appdata_or_bundled_fallback() {
+        let src = include_str!("server_updater.rs");
+        let prod = src.split("#[cfg(test)]").next().unwrap_or("");
+        assert!(!prod.contains("app_config_dir"), "server_updater.rs 禁止读写全局 app_config_dir");
+        assert!(!prod.contains("app_data_dir"), "server_updater.rs 禁止读写全局 app_data_dir");
+        assert!(!prod.contains("resource_dir"), "server_updater.rs 禁止回退读取随包夹带服务端");
     }
 }
