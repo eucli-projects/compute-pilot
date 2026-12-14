@@ -10,6 +10,9 @@ use tokio::process::Command;
 
 const MANAGER_CONFIG_FILE: &str = "compute-pilot-server-manager.json";
 const SERVER_SUBDIR: &str = "server";
+const DEFAULT_SERVER_INDEX_URL: &str =
+    "https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json";
+const SERVER_CATALOG_ID: &str = "compute-pilotd";
 
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -52,9 +55,25 @@ pub(crate) struct ServerUpdateCheckResult {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ReleaseIndexManifest {
+    #[serde(default)]
     latest: String,
     #[serde(default)]
     notes: Option<String>,
+    #[serde(default)]
+    platforms: HashMap<String, PlatformArtifact>,
+    #[serde(default)]
+    releases: Vec<CatalogReleaseEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CatalogReleaseEntry {
+    id: String,
+    version: String,
+    #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
     #[serde(default)]
     platforms: HashMap<String, PlatformArtifact>,
 }
@@ -65,6 +84,8 @@ struct PlatformArtifact {
     url: String,
     #[serde(default)]
     sha256: Option<String>,
+    #[serde(default)]
+    size_bytes: Option<u64>,
 }
 
 pub(crate) fn server_exe_name() -> &'static str {
@@ -166,10 +187,11 @@ pub(crate) async fn check_update(
     current_version: &str,
 ) -> Result<ServerUpdateCheckResult, String> {
     let mut config = load_config(app)?;
-    let index_url = config.release_index_url.trim().to_string();
-    if index_url.is_empty() {
-        return Err("尚未配置服务端发布索引 URL，请先在设置中填写 GitHub 静态索引地址".to_string());
-    }
+    let index_url = if config.release_index_url.trim().is_empty() {
+        DEFAULT_SERVER_INDEX_URL.to_string()
+    } else {
+        config.release_index_url.trim().to_string()
+    };
     let body = fetch_text(&index_url).await?;
     let result = parse_release_index(&body, current_version, current_platform_key())?;
 
@@ -266,18 +288,38 @@ fn parse_release_index(
 ) -> Result<ServerUpdateCheckResult, String> {
     let manifest: ReleaseIndexManifest =
         serde_json::from_str(json_text).map_err(|e| format!("解析发布索引 JSON 失败: {e}"))?;
-    let latest = manifest.latest.trim().to_string();
+
+    // Support both eucli-release aggregate-array catalog.json (`releases`) and legacy `{ latest, platforms }`
+    let (latest, notes, artifact) = if !manifest.releases.is_empty() {
+        let entry = manifest
+            .releases
+            .iter()
+            .find(|r| r.id == SERVER_CATALOG_ID)
+            .or_else(|| manifest.releases.first())
+            .ok_or_else(|| format!("发布索引中未找到 {SERVER_CATALOG_ID} 条目"))?;
+        let art = entry
+            .platforms
+            .get(platform_key)
+            .ok_or_else(|| format!("发布索引中未找到当前平台产物: {platform_key}"))?;
+        let note = entry.notes.clone().or_else(|| entry.description.clone());
+        (entry.version.trim().to_string(), note, art)
+    } else {
+        let ver = manifest.latest.trim().to_string();
+        let art = manifest
+            .platforms
+            .get(platform_key)
+            .ok_or_else(|| format!("发布索引中未找到当前平台产物: {platform_key}"))?;
+        (ver, manifest.notes.clone(), art)
+    };
+
     if latest.is_empty() {
-        return Err("发布索引缺少 latest 版本号".to_string());
+        return Err("发布索引缺少版本号".to_string());
     }
-    let artifact = manifest
-        .platforms
-        .get(platform_key)
-        .ok_or_else(|| format!("发布索引中未找到当前平台产物: {platform_key}"))?;
     let download_url = artifact.url.trim().to_string();
     if download_url.is_empty() {
         return Err(format!("平台 {platform_key} 的下载地址为空"));
     }
+    let _ = artifact.size_bytes;
     Ok(ServerUpdateCheckResult {
         current_version: current_version.trim().to_string(),
         latest_version: latest.clone(),
@@ -285,7 +327,7 @@ fn parse_release_index(
         platform_key: platform_key.to_string(),
         download_url,
         sha256: artifact.sha256.clone(),
-        notes: manifest.notes,
+        notes,
         checked_at: now_unix_iso_like(),
     })
 }
@@ -608,6 +650,33 @@ mod tests {
         assert_eq!(parsed.latest_version, "0.3.2");
         assert_eq!(parsed.sha256.as_deref(), Some("deadbeef"));
         assert_eq!(parsed.notes.as_deref(), Some("Add multi-provider support"));
+    }
+
+    #[test]
+    fn parse_eucli_release_catalog_json_works() {
+        let payload = r#"{
+            "generatedAt": "2026-12-14T10:00:00Z",
+            "releases": [
+                {
+                    "id": "compute-pilotd",
+                    "name": "Compute Pilot Server",
+                    "version": "0.4.1",
+                    "description": "Standalone microkernel server",
+                    "platforms": {
+                        "windows-x86_64": {
+                            "fileName": "compute-pilotd-windows-x86_64.exe",
+                            "url": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.1/compute-pilotd-windows-x86_64.exe",
+                            "sha256": "cafebabe",
+                            "sizeBytes": 123456
+                        }
+                    }
+                }
+            ]
+        }"#;
+        let parsed = parse_release_index(payload, "0.4.0", "windows-x86_64").unwrap();
+        assert!(parsed.update_available);
+        assert_eq!(parsed.latest_version, "0.4.1");
+        assert_eq!(parsed.sha256.as_deref(), Some("cafebabe"));
     }
 
     #[test]

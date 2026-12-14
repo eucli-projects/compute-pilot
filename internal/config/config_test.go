@@ -10,22 +10,24 @@ func TestDefaultServerConfigIsValid(t *testing.T) {
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("DefaultServerConfig must be valid: %v", err)
 	}
-	id, err := cfg.ResolvePluginID("")
-	if err != nil || id != "comfyui-colab" {
-		t.Fatalf("unexpected default plugin resolution: id=%q err=%v", id, err)
+	if cfg.PluginIndexURL == "" {
+		t.Fatalf("expected default PluginIndexURL")
 	}
 }
 
 func TestServerConfigValidationRejectsBrokenPluginDefinitions(t *testing.T) {
-	cfg := DefaultServerConfig()
-	cfg.DefaultPlugin = "missing"
+	cfg := ServerConfig{
+		ListenAddr:    "127.0.0.1:8189",
+		DefaultPlugin: "missing",
+		Plugins:       map[string]PluginEntryConfig{"demo": {Type: "demo"}},
+	}
 	if err := cfg.Validate(); err == nil {
 		t.Fatalf("expected error for unknown default_plugin")
 	}
 
-	cfg2 := ServerConfig{ListenAddr: "127.0.0.1:8189"}
+	cfg2 := ServerConfig{ListenAddr: ""}
 	if err := cfg2.Validate(); err == nil {
-		t.Fatalf("expected error for empty plugins map")
+		t.Fatalf("expected error for empty listen_addr")
 	}
 
 	cfg3 := ServerConfig{
@@ -43,6 +45,8 @@ func TestServerAndCLIConfigRoundTrip(t *testing.T) {
 	srvPath := filepath.Join(dir, "server-config.json")
 	cfg := DefaultServerConfig()
 	cfg.APIKey = "test-secret"
+	cfg.DefaultPlugin = "demo"
+	cfg.Plugins["demo"] = PluginEntryConfig{Type: "demo"}
 	if err := SaveServerConfig(srvPath, cfg); err != nil {
 		t.Fatalf("save server config failed: %v", err)
 	}
@@ -50,7 +54,7 @@ func TestServerAndCLIConfigRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load server config failed: %v", err)
 	}
-	if loaded.APIKey != "test-secret" || loaded.DefaultPlugin != "comfyui-colab" {
+	if loaded.APIKey != "test-secret" || loaded.DefaultPlugin != "demo" {
 		t.Fatalf("unexpected loaded server config: %+v", loaded)
 	}
 

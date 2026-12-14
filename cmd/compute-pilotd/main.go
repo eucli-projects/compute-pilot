@@ -20,15 +20,12 @@ import (
 	"compute-pilot/internal/paths"
 	"compute-pilot/internal/plugin"
 	"compute-pilot/internal/protocol"
-	comfyuicolab "compute-pilot/plugins/comfyui-colab"
 )
 
 func buildRegistry() (*plugin.Registry, error) {
-	reg := plugin.NewRegistry()
-	if err := reg.Register(comfyuicolab.PluginType, comfyuicolab.Factory); err != nil {
-		return nil, err
-	}
-	return reg, nil
+	// Pure domain-blind microkernel: concrete scenario plugins are distributed and loaded
+	// independently as out-of-process packages under <dataDir>/installed-plugins/.
+	return plugin.NewRegistry(), nil
 }
 
 func main() {

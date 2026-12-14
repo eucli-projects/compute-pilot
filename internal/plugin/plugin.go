@@ -55,6 +55,12 @@ type UIProvider interface {
 	UIAssets() (fs.FS, string)
 }
 
+// UIHandlerProvider is an optional interface implemented by out-of-process plugins
+// that serve their Web UI over an HTTP handler mounted under /plugins/<plugin-id>/ui/*.
+type UIHandlerProvider interface {
+	UIHandler() http.Handler
+}
+
 // HTTPRouteProvider is an optional interface implemented by plugins that expose private HTTP routes.
 // Host mounts the handler under /api/plugins/<plugin-id>/* behind unified loopback authentication.
 type HTTPRouteProvider interface {

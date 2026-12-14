@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"compute-pilot/internal/protocol"
+	"compute-pilot/internal/store"
 )
 
 // Backend abstracts the microkernel Host so HTTP and WebSocket servers are trivially testable.
@@ -26,6 +27,15 @@ type Backend interface {
 	SubscribeEvents() (chan protocol.ServerEvent, func())
 	PluginHTTPHandler(id string) http.Handler
 	PluginUIAssets(id string) (fs.FS, string, bool)
+}
+
+type UIHandlerBackend interface {
+	PluginUIHandler(id string) http.Handler
+}
+
+type StoreBackend interface {
+	StoreCatalog(ctx context.Context, overrideURL string) (store.CatalogResponse, error)
+	InstallPlugin(ctx context.Context, pluginID, overrideURL string) (protocol.PluginsResponse, error)
 }
 
 type Server struct {
@@ -87,6 +97,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/stop", s.withAuth(s.handleStop))
 	s.mux.HandleFunc("/api/action/", s.withAuth(s.handleAction))
 	s.mux.HandleFunc("/api/outputs/", s.withAuth(s.handleOutputDownload))
+	s.mux.HandleFunc("/api/store/catalog", s.withAuth(s.handleStoreCatalog))
+	s.mux.HandleFunc("/api/store/install", s.withAuth(s.handleStoreInstall))
 }
 
 func (s *Server) isAuthorized(r *http.Request) bool {
@@ -196,6 +208,18 @@ func (s *Server) handlePluginUI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := parts[0]
+	if uhb, ok := s.backend.(UIHandlerBackend); ok {
+		if h := uhb.PluginUIHandler(id); h != nil {
+			sub := "/"
+			if len(parts) == 3 {
+				sub = "/" + parts[2]
+			}
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = sub
+			h.ServeHTTP(w, r2)
+			return
+		}
+	}
 	uiFS, entry, ok := s.backend.PluginUIAssets(id)
 	if !ok || uiFS == nil {
 		http.NotFound(w, r)
@@ -318,6 +342,50 @@ func (s *Server) handleOutputDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.ServeFile(w, r, fullPath)
+}
+
+func (s *Server) handleStoreCatalog(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "use GET")
+		return
+	}
+	sb, ok := s.backend.(StoreBackend)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "STORE_UNAVAILABLE", "plugin store not supported")
+		return
+	}
+	cat, err := sb.StoreCatalog(r.Context(), r.URL.Query().Get("index_url"))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "STORE_CATALOG_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, cat)
+}
+
+func (s *Server) handleStoreInstall(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "use POST")
+		return
+	}
+	sb, ok := s.backend.(StoreBackend)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "STORE_UNAVAILABLE", "plugin store not supported")
+		return
+	}
+	var body struct {
+		ID       string `json:"id"`
+		IndexURL string `json:"index_url,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
+		return
+	}
+	plugins, err := sb.InstallPlugin(r.Context(), body.ID, body.IndexURL)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, "STORE_INSTALL_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, plugins)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

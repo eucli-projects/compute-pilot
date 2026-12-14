@@ -93,6 +93,25 @@ function findSidecarBinary() {
   throw new Error(`未找到 compute-pilotd 可执行文件: ${candidates.join(', ')}`)
 }
 
+function findExternalPluginPackage() {
+  const envDir = process.env.COMPUTE_PILOT_E2E_PLUGIN_DIR
+  const candidates = [
+    envDir || '',
+    path.resolve(REPO_ROOT, '..', 'runtime', 'data', 'installed-plugins', 'comfyui-colab'),
+    path.resolve(REPO_ROOT, '..', '..', 'compute-pilot-plugins-dev-space', 'compute-pilot-plugins', '.tmp', 'e2e-plugin-pkg', 'comfyui-colab'),
+  ].filter(Boolean)
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'plugin.json'))) return dir
+  }
+  throw new Error(`未找到已安装的外部插件包 comfyui-colab（已检查: ${candidates.join(', ')}）`)
+}
+
+function installExternalPluginInto(dataDir, srcPkgDir) {
+  const dstDir = path.join(dataDir, 'installed-plugins', 'comfyui-colab')
+  fs.mkdirSync(dstDir, { recursive: true })
+  fs.cpSync(srcPkgDir, dstDir, { recursive: true })
+}
+
 function findBrowserExecutable() {
   const envExe = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
   if (envExe && fs.existsSync(envExe)) return { executablePath: envExe }
@@ -223,7 +242,7 @@ async function startSidecar(binaryPath, dataDir, token) {
     stop: async () => {
       if (child.exitCode === null) {
         child.kill()
-        await new Promise((r) => setTimeout(r, 250))
+        await new Promise((r) => setTimeout(r, 450))
       }
     },
   }
@@ -457,10 +476,11 @@ async function measureLayoutGeometry(frame) {
   })
 }
 
-async function runScenarioA(browser, binaryPath, staticSrv) {
+async function runScenarioA(browser, binaryPath, pluginPkgDir, staticSrv) {
   console.log('\n=== Scenario A: Partitioned Fixed-Viewport UI + Dark Zoomable Lightbox ===')
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cp-e2e-a-'))
   const token = 'e2e-session-token-a'
+  installExternalPluginInto(tmpDir, pluginPkgDir)
   seedPopulatedDataDir(tmpDir)
   const sidecar = await startSidecar(binaryPath, tmpDir, token)
 
@@ -702,10 +722,11 @@ async function runScenarioA(browser, binaryPath, staticSrv) {
   }
 }
 
-async function runScenarioB(browser, binaryPath) {
+async function runScenarioB(browser, binaryPath, pluginPkgDir) {
   console.log('\n=== Scenario B: Brand-New Cold-Start Empty Data Dir ===')
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cp-e2e-b-'))
   const token = 'e2e-session-token-b'
+  installExternalPluginInto(tmpDir, pluginPkgDir)
   const sidecar = await startSidecar(binaryPath, tmpDir, token)
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 } })
@@ -740,6 +761,7 @@ async function runScenarioB(browser, binaryPath) {
 async function main() {
   assert.ok(fs.existsSync(DIST_DIR), `desktop/dist 未构建，请先执行 pnpm run build:ui`)
   const binaryPath = findSidecarBinary()
+  const pluginPkgDir = findExternalPluginPackage()
   const launchOpts = { headless: true, ...findBrowserExecutable() }
 
   // 每次运行先清空上一批截图，恒定只保留最新一批（约 1 MB），零堆积
@@ -747,14 +769,15 @@ async function main() {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true })
 
   console.log(`Sidecar: ${binaryPath}`)
+  console.log(`External Plugin: ${pluginPkgDir}`)
   console.log(`Browser: ${launchOpts.executablePath || launchOpts.channel}`)
   console.log(`Screenshots: ${SCREENSHOT_DIR}`)
 
   const staticSrv = await startStaticServer(DIST_DIR)
   const browser = await chromium.launch(launchOpts)
   try {
-    await runScenarioA(browser, binaryPath, staticSrv)
-    await runScenarioB(browser, binaryPath)
+    await runScenarioA(browser, binaryPath, pluginPkgDir, staticSrv)
+    await runScenarioB(browser, binaryPath, pluginPkgDir)
     console.log('\nALL PLAYWRIGHT UI E2E CHECKS PASSED (0 errors, 0px jump, 0.00 CU)')
   } finally {
     await browser.close()

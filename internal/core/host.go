@@ -18,6 +18,7 @@ import (
 	"compute-pilot/internal/paths"
 	"compute-pilot/internal/plugin"
 	"compute-pilot/internal/protocol"
+	"compute-pilot/internal/store"
 )
 
 type LogEntry struct {
@@ -34,11 +35,13 @@ type LogEntry struct {
 //
 // Zero imports of concrete plugins, watchdogs, SSH tunnels, cloud drives, or rescue packages.
 type Host struct {
-	cfg        config.ServerConfig
-	layout     paths.Layout
-	plugins    map[string]plugin.ScenarioPlugin
-	pluginDirs map[string]string
-
+	cfg         config.ServerConfig
+	layout      paths.Layout
+	reg         *plugin.Registry
+	storeCli    *store.Client
+	pluginMu    sync.RWMutex
+	plugins     map[string]plugin.ScenarioPlugin
+	pluginDirs  map[string]string
 	portMu      sync.Mutex
 	logMu       sync.Mutex
 	recentLogs  []LogEntry
@@ -47,57 +50,165 @@ type Host struct {
 }
 
 func NewHost(ctx context.Context, cfg config.ServerConfig, layout paths.Layout, reg *plugin.Registry) (*Host, error) {
+	cfg.ApplyDefaults()
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+	if reg == nil {
+		reg = plugin.NewRegistry()
+	}
+	installedDir := filepath.Join(layout.DataDir, "installed-plugins")
 	h := &Host{
 		cfg:         cfg,
 		layout:      layout,
-		plugins:     make(map[string]plugin.ScenarioPlugin, len(cfg.Plugins)),
-		pluginDirs:  make(map[string]string, len(cfg.Plugins)),
+		reg:         reg,
+		storeCli:    store.NewClient(cfg.PluginIndexURL, installedDir),
+		plugins:     make(map[string]plugin.ScenarioPlugin),
+		pluginDirs:  make(map[string]string),
 		subscribers: make(map[chan protocol.ServerEvent]struct{}),
 	}
 
 	outDir := h.OutputDir()
-	wfDir := h.WorkflowsDir()
 	_ = os.MkdirAll(outDir, 0o755)
+	_ = os.MkdirAll(installedDir, 0o755)
 
-	ids := make([]string, 0, len(cfg.Plugins))
+	discovered := plugin.DiscoverExternalPlugins(h.pluginSearchDirs())
+
+	// Collect union of configured plugin IDs and auto-discovered external installed plugins
+	idSet := make(map[string]struct{}, len(cfg.Plugins)+len(discovered))
 	for id := range cfg.Plugins {
+		idSet[id] = struct{}{}
+	}
+	for id := range discovered {
+		idSet[id] = struct{}{}
+	}
+	ids := make([]string, 0, len(idSet))
+	for id := range idSet {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
 
 	for _, id := range ids {
-		entry := cfg.Plugins[id]
-		p, err := reg.Create(entry.Type, id, entry.Options)
+		entry, hasCfg := cfg.Plugins[id]
+		if !hasCfg {
+			entry = config.PluginEntryConfig{Type: id}
+		}
+		p, err := h.instantiatePlugin(id, entry, discovered)
 		if err != nil {
+			// If a configured plugin isn't installed yet in pure external mode, log & skip cleanly rather than crashing host
+			if hasCfg && len(discovered) == 0 && entry.Executable == "" && !reg.Has(entry.Type) {
+				h.EmitLog(id, fmt.Sprintf("[host] plugin %q not installed yet (type=%s); install via plugin store", id, entry.Type))
+				continue
+			}
 			_ = h.Shutdown(context.Background())
 			return nil, fmt.Errorf("create plugin %q (type=%s): %w", id, entry.Type, err)
 		}
-		pDir := filepath.Join(layout.DataDir, "plugins", sanitizeSegment(id))
-		if err := os.MkdirAll(pDir, 0o755); err != nil {
-			_ = h.Shutdown(context.Background())
-			return nil, fmt.Errorf("prepare data dir for plugin %q: %w", id, err)
-		}
-		h.plugins[id] = p
-		h.pluginDirs[id] = pDir
-
-		hctx := plugin.HostContext{
-			PluginID:      id,
-			DataDir:       pDir,
-			GlobalDataDir: layout.DataDir,
-			OutputDir:     outDir,
-			WorkflowsDir:  wfDir,
-			Events:        h,
-			AllocatePort:  h.allocateLoopbackPort,
-		}
-		if err := p.Init(ctx, hctx); err != nil {
+		if err := h.mountPlugin(ctx, id, p); err != nil {
 			_ = h.Shutdown(context.Background())
 			return nil, fmt.Errorf("init plugin %q: %w", id, err)
 		}
 	}
 	return h, nil
+}
+
+func (h *Host) pluginSearchDirs() []string {
+	dirs := []string{
+		filepath.Join(h.layout.DataDir, "installed-plugins"),
+	}
+	for _, d := range h.cfg.PluginDirs {
+		if s := strings.TrimSpace(d); s != "" {
+			dirs = append(dirs, s)
+		}
+	}
+	if rawEnv := strings.TrimSpace(os.Getenv("COMPUTE_PILOT_PLUGIN_DIRS")); rawEnv != "" {
+		for _, seg := range filepath.SplitList(rawEnv) {
+			if s := strings.TrimSpace(seg); s != "" {
+				dirs = append(dirs, s)
+			}
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		dirs = append(dirs, filepath.Join(filepath.Dir(exe), "plugins"))
+	}
+	return dirs
+}
+
+func (h *Host) instantiatePlugin(id string, entry config.PluginEntryConfig, discovered map[string]plugin.DiscoveredPlugin) (plugin.ScenarioPlugin, error) {
+	if h.reg != nil && h.reg.Has(entry.Type) {
+		return h.reg.Create(entry.Type, id, entry.Options)
+	}
+	if exe := strings.TrimSpace(entry.Executable); exe != "" {
+		return plugin.NewExternalPlugin(id, exe, "", entry.Options), nil
+	}
+	if disc, ok := discovered[id]; ok {
+		return plugin.NewExternalPlugin(id, disc.ExecutablePath, disc.WorkflowsDir, entry.Options), nil
+	}
+	if disc, ok := discovered[entry.Type]; ok {
+		return plugin.NewExternalPlugin(id, disc.ExecutablePath, disc.WorkflowsDir, entry.Options), nil
+	}
+	return nil, fmt.Errorf("plugin type %q not registered and no external package found", entry.Type)
+}
+
+func (h *Host) mountPlugin(ctx context.Context, id string, p plugin.ScenarioPlugin) error {
+	pDir := filepath.Join(h.layout.DataDir, "plugins", sanitizeSegment(id))
+	if err := os.MkdirAll(pDir, 0o755); err != nil {
+		return fmt.Errorf("prepare data dir for plugin %q: %w", id, err)
+	}
+	hctx := plugin.HostContext{
+		PluginID:      id,
+		DataDir:       pDir,
+		GlobalDataDir: h.layout.DataDir,
+		OutputDir:     h.OutputDir(),
+		WorkflowsDir:  h.WorkflowsDir(),
+		Events:        h,
+		AllocatePort:  h.allocateLoopbackPort,
+	}
+	if err := p.Init(ctx, hctx); err != nil {
+		return err
+	}
+	h.pluginMu.Lock()
+	h.plugins[id] = p
+	h.pluginDirs[id] = pDir
+	if strings.TrimSpace(h.cfg.DefaultPlugin) == "" {
+		h.cfg.DefaultPlugin = id
+	}
+	h.pluginMu.Unlock()
+	return nil
+}
+
+func (h *Host) StoreCatalog(ctx context.Context, overrideURL string) (store.CatalogResponse, error) {
+	cli := h.storeCli
+	if u := strings.TrimSpace(overrideURL); u != "" {
+		cli = store.NewClient(u, filepath.Join(h.layout.DataDir, "installed-plugins"))
+	}
+	return cli.FetchCatalog(ctx)
+}
+
+func (h *Host) InstallPlugin(ctx context.Context, pluginID, overrideURL string) (protocol.PluginsResponse, error) {
+	cli := h.storeCli
+	if u := strings.TrimSpace(overrideURL); u != "" {
+		cli = store.NewClient(u, filepath.Join(h.layout.DataDir, "installed-plugins"))
+	}
+	// Shut down any currently loaded version of this plugin before atomic file swap on Windows
+	h.pluginMu.Lock()
+	old := h.plugins[pluginID]
+	delete(h.plugins, pluginID)
+	h.pluginMu.Unlock()
+	if old != nil {
+		_ = old.Shutdown(ctx)
+	}
+
+	disc, err := cli.Install(ctx, pluginID)
+	if err != nil {
+		return protocol.PluginsResponse{}, err
+	}
+	entry := h.cfg.Plugins[pluginID]
+	p := plugin.NewExternalPlugin(disc.Manifest.ID, disc.ExecutablePath, disc.WorkflowsDir, entry.Options)
+	if err := h.mountPlugin(ctx, disc.Manifest.ID, p); err != nil {
+		return protocol.PluginsResponse{}, err
+	}
+	h.EmitEvent("plugins.updated", h.Plugins())
+	return h.Plugins(), nil
 }
 
 func (h *Host) OutputDir() string {
@@ -177,10 +288,17 @@ func (h *Host) RecentLogs() []LogEntry {
 }
 
 func (h *Host) Plugins() protocol.PluginsResponse {
+	h.pluginMu.RLock()
+	defer h.pluginMu.RUnlock()
 	list := make([]protocol.PluginSummary, 0, len(h.plugins))
 	for id, p := range h.plugins {
 		m := p.Manifest()
 		_, hasUI := p.(plugin.UIProvider)
+		if !hasUI {
+			if uhp, ok := p.(plugin.UIHandlerProvider); ok && uhp.UIHandler() != nil {
+				hasUI = true
+			}
+		}
 		_, hasAPI := p.(plugin.HTTPRouteProvider)
 		name := strings.TrimSpace(m.Name)
 		if name == "" {
@@ -240,15 +358,22 @@ func (h *Host) Instances() protocol.InstancesResponse {
 }
 
 func (h *Host) resolvePlugin(pluginID string) (string, plugin.ScenarioPlugin, error) {
-	id, err := h.cfg.ResolvePluginID(pluginID)
-	if err != nil {
-		return "", nil, err
+	h.pluginMu.RLock()
+	defer h.pluginMu.RUnlock()
+	target := strings.TrimSpace(pluginID)
+	if target == "" {
+		target = h.cfg.DefaultPlugin
 	}
-	p, ok := h.plugins[id]
+	if target == "" && len(h.plugins) == 1 {
+		for k := range h.plugins {
+			target = k
+		}
+	}
+	p, ok := h.plugins[target]
 	if !ok {
-		return "", nil, fmt.Errorf("plugin %q not loaded", id)
+		return "", nil, fmt.Errorf("plugin %q not loaded", target)
 	}
-	return id, p, nil
+	return target, p, nil
 }
 
 func (h *Host) Start(ctx context.Context, req protocol.StartRequest) (protocol.InstanceSummary, error) {
@@ -332,7 +457,9 @@ func (h *Host) Invoke(ctx context.Context, action string, req protocol.ActionReq
 }
 
 func (h *Host) PluginHTTPHandler(id string) http.Handler {
+	h.pluginMu.RLock()
 	p, ok := h.plugins[id]
+	h.pluginMu.RUnlock()
 	if !ok {
 		return nil
 	}
@@ -342,8 +469,23 @@ func (h *Host) PluginHTTPHandler(id string) http.Handler {
 	return nil
 }
 
-func (h *Host) PluginUIAssets(id string) (fs.FS, string, bool) {
+func (h *Host) PluginUIHandler(id string) http.Handler {
+	h.pluginMu.RLock()
 	p, ok := h.plugins[id]
+	h.pluginMu.RUnlock()
+	if !ok {
+		return nil
+	}
+	if uhp, ok := p.(plugin.UIHandlerProvider); ok {
+		return uhp.UIHandler()
+	}
+	return nil
+}
+
+func (h *Host) PluginUIAssets(id string) (fs.FS, string, bool) {
+	h.pluginMu.RLock()
+	p, ok := h.plugins[id]
+	h.pluginMu.RUnlock()
 	if !ok {
 		return nil, "", false
 	}

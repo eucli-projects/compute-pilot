@@ -36,6 +36,12 @@ func (r *Registry) Register(pluginType string, factory Factory) error {
 	return nil
 }
 
+func (r *Registry) Has(pluginType string) bool {
+	key := strings.ToLower(strings.TrimSpace(pluginType))
+	_, ok := r.factories[key]
+	return ok
+}
+
 func (r *Registry) Create(pluginType, id string, options map[string]any) (ScenarioPlugin, error) {
 	key := strings.ToLower(strings.TrimSpace(pluginType))
 	factory, ok := r.factories[key]
