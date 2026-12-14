@@ -1,24 +1,24 @@
 {
-  "generatedAt": "2026-12-14T14:10:50.0331741Z",
+  "generatedAt": "2026-12-14T22:04:48.5427349Z",
   "releases": [
     {
       "assets": [
         {
-          "downloadUrl": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.1/compute-pilotd-windows-x86_64.exe",
+          "downloadUrl": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.2/compute-pilotd-windows-x86_64.exe",
           "name": "compute-pilotd-windows-x86_64.exe",
-          "sha256": "05542bf300d32171d619a60562d4a6c4b1d8f2c9f985e8105b6a297e3270380e",
-          "sizeBytes": 8276992
+          "sha256": "c9e9286ca40d4bfb3094082b767530d8a93267dbb3ccf0f484ae15988da827e7",
+          "sizeBytes": 8291840
         },
         {
-          "downloadUrl": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.1/compute-pilot-windows-x86_64.exe",
+          "downloadUrl": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.2/compute-pilot-windows-x86_64.exe",
           "name": "compute-pilot-windows-x86_64.exe",
-          "sha256": "176a1a837033daa9458968e54743139bec3bbfce3d2529b0289b407f271634b7",
-          "sizeBytes": 6971904
+          "sha256": "d0b1b46336b4956867a7370abb19e668abf6d4ebb263edc3978fd7132c830168",
+          "sizeBytes": 6996480
         },
         {
-          "downloadUrl": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.1/SHA256SUMS.txt",
+          "downloadUrl": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.2/SHA256SUMS.txt",
           "name": "SHA256SUMS.txt",
-          "sha256": "7633c7db2f13d77fb0ab7e3afda9658c042f37022046b0e88ba75cfbdb82a8b1",
+          "sha256": "0ed3e1122229e7f707de9578bd1c6818acc11eb1bd69e78693c4ac68d0c9c034",
           "sizeBytes": 199
         }
       ],
@@ -28,15 +28,15 @@
       "platforms": {
         "windows-x86_64": {
           "fileName": "compute-pilotd-windows-x86_64.exe",
-          "sha256": "05542bf300d32171d619a60562d4a6c4b1d8f2c9f985e8105b6a297e3270380e",
-          "sizeBytes": 8276992,
-          "url": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.1/compute-pilotd-windows-x86_64.exe"
+          "sha256": "c9e9286ca40d4bfb3094082b767530d8a93267dbb3ccf0f484ae15988da827e7",
+          "sizeBytes": 8291840,
+          "url": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.2/compute-pilotd-windows-x86_64.exe"
         }
       },
-      "releaseUrl": "https://github.com/noelle-silva/compute-pilot/releases/tag/compute-pilotd-v0.4.1",
-      "tag": "compute-pilotd-v0.4.1",
-      "updatedAt": "2026-12-14T14:10:50.0331741Z",
-      "version": "0.4.1"
+      "releaseUrl": "https://github.com/noelle-silva/compute-pilot/releases/tag/compute-pilotd-v0.4.2",
+      "tag": "compute-pilotd-v0.4.2",
+      "updatedAt": "2026-12-14T22:04:48.5427349Z",
+      "version": "0.4.2"
     }
   ]
 }
