@@ -13,7 +13,6 @@ import {
   openExternalUrl,
   readDevEndpoint,
   resetConfiguredDataDir,
-  saveServerUpdateConfig,
   startManagedServer,
   stopManagedServer,
 } from './directClient'
@@ -23,6 +22,7 @@ import { PluginHostPage } from './PluginHostPage'
 import { SettingsPage } from './SettingsPage'
 import type {
   AppPage,
+  BackendPhase,
   DataDirStatus,
   DirectClient,
   FwLaunchInfo,
@@ -31,6 +31,7 @@ import type {
   PluginSummary,
   PluginsResponse,
   ServerUpdateCheckResult,
+  StoreCatalogResponse,
 } from './types'
 import { DEFAULT_LAUNCH_INFO } from './types'
 import { installExternalLinkGuard } from './externalLinkGuard'
@@ -53,14 +54,16 @@ function App() {
   const [dataStatus, setDataStatus] = React.useState<DataDirStatus | null>(null)
   const [serverStatus, setServerStatus] = React.useState<ManagedServerStatus | null>(null)
   const [updateCheck, setUpdateCheck] = React.useState<ServerUpdateCheckResult | null>(null)
-  const [releaseIndexUrl, setReleaseIndexUrl] = React.useState('')
-  const [customBinaryPath, setCustomBinaryPath] = React.useState('')
   const [plugins, setPlugins] = React.useState<PluginsResponse | null>(null)
   const [instancesState, setInstancesState] = React.useState<InstancesResponse | null>(null)
+  const [storeCatalog, setStoreCatalog] = React.useState<StoreCatalogResponse | null>(null)
+  const [storeLoading, setStoreLoading] = React.useState(false)
+  const [storeError, setStoreError] = React.useState<string | null>(null)
+  const [installingPluginId, setInstallingPluginId] = React.useState<string | null>(null)
   const [health, setHealth] = React.useState<Record<string, unknown> | null>(null)
   const [recentLogs, setRecentLogs] = React.useState<string[]>([])
   const [client, setClient] = React.useState<DirectClient | null>(null)
-  const [phase, setPhase] = React.useState<'starting' | 'ready' | 'stopped' | 'failed'>('starting')
+  const [phase, setPhase] = React.useState<BackendPhase>('starting')
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
   const [notice, setNotice] = React.useState<string | null>(null)
@@ -73,14 +76,15 @@ function App() {
     void invoke('app_ready').catch(() => {})
   }, [])
 
-  const syncServerConfigInputs = React.useCallback((next: ManagedServerStatus | null) => {
+  const syncServerStatus = React.useCallback((next: ManagedServerStatus | null) => {
     if (!next) return
     setServerStatus(next)
-    setReleaseIndexUrl(next.config.releaseIndexUrl || '')
-    setCustomBinaryPath(next.config.customBinaryPath || '')
   }, [])
 
-  const refreshHostState = React.useCallback(async () => {
+  const refreshHostState = React.useCallback(async (): Promise<{
+    data: DataDirStatus | null
+    server: ManagedServerStatus | null
+  }> => {
     if (!isTauriRuntime()) {
       const endpoint = await readDevEndpoint().catch(() => null)
       const next: DataDirStatus | null = endpoint
@@ -93,15 +97,16 @@ function App() {
           }
         : null
       setDataStatus(next)
-      return
+      return { data: next, server: null }
     }
     const [nextData, nextServer] = await Promise.all([
       invoke<DataDirStatus>('data_dir_status').catch(() => null),
       fetchServerStatus().catch(() => null),
     ])
     setDataStatus(nextData)
-    syncServerConfigInputs(nextServer)
-  }, [syncServerConfigInputs])
+    syncServerStatus(nextServer)
+    return { data: nextData, server: nextServer }
+  }, [syncServerStatus])
 
   const loadSnapshot = React.useCallback(async (activeClient: DirectClient) => {
     const [nextPlugins, nextInstances, nextHealth, nextLogs] = await Promise.all([
@@ -171,8 +176,17 @@ function App() {
       if (nextInitialCommand === 'open-settings') {
         setPage({ view: 'settings', initialTab: 'server' })
       }
-      await refreshHostState()
-      if (!cancelled) await connect()
+      const hostState = await refreshHostState()
+      if (cancelled) return
+      if (isTauriRuntime() && hostState.server && !hostState.server.serverInstalled) {
+        setPlugins(null)
+        setInstancesState(null)
+        setStoreCatalog(null)
+        setError(null)
+        setPhase('not_installed')
+        return
+      }
+      await connect()
     })()
     return () => {
       cancelled = true
@@ -208,6 +222,8 @@ function App() {
     const unsubscribe = client.subscribe(event => {
       if (event.event === 'instances.updated' && event.payload && typeof event.payload === 'object') {
         setInstancesState(event.payload as InstancesResponse)
+      } else if (event.event === 'plugins.updated' && event.payload && typeof event.payload === 'object') {
+        setPlugins(event.payload as PluginsResponse)
       } else if (event.event === 'plugin.log' && event.payload && typeof event.payload === 'object') {
         const p = event.payload as { time?: string; plugin_id?: string; line?: string }
         const formatted = p.line ? `[${p.time || ''}] [${p.plugin_id || 'host'}] ${p.line}` : ''
@@ -246,7 +262,7 @@ function App() {
     setNotice(null)
     try {
       const next = await startManagedServer()
-      syncServerConfigInputs(next)
+      syncServerStatus(next)
       await connect()
       setNotice('服务端已启动并重新连接。')
     } catch (e) {
@@ -255,7 +271,7 @@ function App() {
     } finally {
       setBusy(false)
     }
-  }, [connect, syncServerConfigInputs])
+  }, [connect, syncServerStatus])
 
   const handleStopServer = React.useCallback(async () => {
     setBusy(true)
@@ -265,7 +281,7 @@ function App() {
     setClient(null)
     try {
       const next = await stopManagedServer()
-      syncServerConfigInputs(next)
+      syncServerStatus(next)
       setInstancesState(null)
       setPhase('stopped')
       setNotice('托管服务端已停止。')
@@ -274,39 +290,29 @@ function App() {
     } finally {
       setBusy(false)
     }
-  }, [client, syncServerConfigInputs])
-
-  const handleSaveUpdateConfig = React.useCallback(async () => {
-    setBusy(true)
-    setError(null)
-    setNotice(null)
-    try {
-      const next = await saveServerUpdateConfig(releaseIndexUrl, customBinaryPath)
-      syncServerConfigInputs(next)
-      setNotice('服务端更新与路径配置已保存。')
-    } catch (e) {
-      setError(errorMessage(e, '保存服务端配置失败'))
-    } finally {
-      setBusy(false)
-    }
-  }, [customBinaryPath, releaseIndexUrl, syncServerConfigInputs])
+  }, [client, syncServerStatus])
 
   const handleCheckUpdate = React.useCallback(async () => {
     setBusy(true)
     setError(null)
     setNotice(null)
     try {
-      await saveServerUpdateConfig(releaseIndexUrl, customBinaryPath)
       const result = await checkServerUpdate()
       setUpdateCheck(result)
-      setNotice(result.updateAvailable ? `检测到新版本 v${result.latestVersion}` : '当前已是最新服务端版本。')
+      setNotice(
+        !result.currentVersion
+          ? `检测到官方可安装版本 v${result.latestVersion}`
+          : result.updateAvailable
+            ? `检测到新版本 v${result.latestVersion}`
+            : '当前已是最新服务端版本。',
+      )
       await refreshHostState()
     } catch (e) {
       setError(errorMessage(e, '检查服务端更新失败'))
     } finally {
       setBusy(false)
     }
-  }, [customBinaryPath, refreshHostState, releaseIndexUrl])
+  }, [refreshHostState])
 
   const handleDownloadUpdate = React.useCallback(async () => {
     setBusy(true)
@@ -315,9 +321,8 @@ function App() {
     client?.close()
     setClient(null)
     try {
-      await saveServerUpdateConfig(releaseIndexUrl, customBinaryPath)
       const next = await downloadServerUpdate()
-      syncServerConfigInputs(next)
+      syncServerStatus(next)
       await connect()
       setNotice(`已下载并切换到服务端 v${next.runningVersion}。`)
     } catch (e) {
@@ -326,7 +331,7 @@ function App() {
     } finally {
       setBusy(false)
     }
-  }, [client, connect, customBinaryPath, refreshHostState, releaseIndexUrl, syncServerConfigInputs])
+  }, [client, connect, refreshHostState, syncServerStatus])
 
   const handleClearManagedBinary = React.useCallback(async () => {
     setBusy(true)
@@ -336,28 +341,42 @@ function App() {
     setClient(null)
     try {
       const next = await clearManagedServerBinary()
-      syncServerConfigInputs(next)
-      await connect()
-      setNotice('已移除托管更新版并还原为客户端内置服务端。')
+      syncServerStatus(next)
+      setPlugins(null)
+      setInstancesState(null)
+      setStoreCatalog(null)
+      setPhase('not_installed')
+      setNotice('已移除本地服务端；可随时从官方静态索引重新一键下载。')
     } catch (e) {
-      setError(errorMessage(e, '还原内置服务端失败'))
+      setError(errorMessage(e, '移除本地服务端失败'))
       await refreshHostState()
     } finally {
       setBusy(false)
     }
-  }, [client, connect, refreshHostState, syncServerConfigInputs])
+  }, [client, refreshHostState, syncServerStatus])
 
   const handlePickDataDir = React.useCallback(async () => {
     if (!isTauriRuntime()) return
     setBusy(true)
     setError(null)
     setNotice(null)
+    client?.close()
+    setClient(null)
     try {
       const next = await invoke<DataDirStatus | null>('pick_data_dir')
       if (next) {
         setDataStatus(next)
-        await connect()
-        setNotice('已切换共享数据目录并重启服务端。')
+        const hostState = await refreshHostState()
+        if (hostState.server && !hostState.server.serverInstalled) {
+          setPlugins(null)
+          setInstancesState(null)
+          setStoreCatalog(null)
+          setPhase('not_installed')
+          setNotice('已切换数据目录（该目录尚未安装服务端，请一键下载并启动）。')
+        } else {
+          await connect()
+          setNotice('已切换共享数据目录并重启服务端。')
+        }
       }
     } catch (e) {
       setPhase('failed')
@@ -366,24 +385,106 @@ function App() {
     } finally {
       setBusy(false)
     }
-  }, [connect, refreshHostState])
+  }, [client, connect, refreshHostState])
 
   const handleResetDataDir = React.useCallback(async () => {
     setBusy(true)
     setError(null)
     setNotice(null)
+    client?.close()
+    setClient(null)
     try {
       const next = await resetConfiguredDataDir()
       if (next) setDataStatus(next)
-      await connect()
-      setNotice('已恢复默认数据目录并重启服务端。')
+      const hostState = await refreshHostState()
+      if (hostState.server && !hostState.server.serverInstalled) {
+        setPlugins(null)
+        setInstancesState(null)
+        setStoreCatalog(null)
+        setPhase('not_installed')
+        setNotice('已恢复默认便携数据目录（尚未安装服务端，请一键下载并启动）。')
+      } else {
+        await connect()
+        setNotice('已恢复默认便携数据目录并重启服务端。')
+      }
     } catch (e) {
       setError(errorMessage(e, '恢复默认数据目录失败'))
       await refreshHostState()
     } finally {
       setBusy(false)
     }
-  }, [connect, refreshHostState])
+  }, [client, connect, refreshHostState])
+
+  const requestStoreCatalog = React.useCallback(async (activeClient: DirectClient): Promise<StoreCatalogResponse> => {
+    try {
+      return await activeClient.request<StoreCatalogResponse>('pilot.store.catalog')
+    } catch (e) {
+      const msg = errorMessage(e, '')
+      const ep = activeClient.endpoint()
+      if (!msg.includes('unknown rpc method') || !ep?.httpUrl) throw e
+      const resp = await fetch(`${ep.httpUrl}/api/store/catalog`, {
+        headers: ep.token ? { Authorization: `Bearer ${ep.token}` } : {},
+      })
+      const body = await resp.json().catch(() => null)
+      if (!resp.ok) throw new Error(body?.message || `HTTP ${resp.status}`)
+      return body as StoreCatalogResponse
+    }
+  }, [])
+
+  const requestStoreInstall = React.useCallback(async (activeClient: DirectClient, pluginId: string): Promise<PluginsResponse> => {
+    try {
+      return await activeClient.request<PluginsResponse>('pilot.store.install', { id: pluginId })
+    } catch (e) {
+      const msg = errorMessage(e, '')
+      const ep = activeClient.endpoint()
+      if (!msg.includes('unknown rpc method') || !ep?.httpUrl) throw e
+      const resp = await fetch(`${ep.httpUrl}/api/store/install`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(ep.token ? { Authorization: `Bearer ${ep.token}` } : {}),
+        },
+        body: JSON.stringify({ id: pluginId }),
+      })
+      const body = await resp.json().catch(() => null)
+      if (!resp.ok) throw new Error(body?.message || `HTTP ${resp.status}`)
+      return body as PluginsResponse
+    }
+  }, [])
+
+  const handleLoadStoreCatalog = React.useCallback(async () => {
+    if (!client) return
+    setStoreLoading(true)
+    setStoreError(null)
+    try {
+      const next = await requestStoreCatalog(client)
+      setStoreCatalog(next)
+    } catch (e) {
+      setStoreError(errorMessage(e, '读取场景插件商店静态索引失败'))
+    } finally {
+      setStoreLoading(false)
+    }
+  }, [client, requestStoreCatalog])
+
+  const handleInstallStorePlugin = React.useCallback(async (pluginId: string) => {
+    if (!client) return
+    setInstallingPluginId(pluginId)
+    setStoreError(null)
+    setError(null)
+    setNotice(null)
+    try {
+      const nextPlugins = await requestStoreInstall(client, pluginId)
+      setPlugins(nextPlugins)
+      const installed = (nextPlugins.plugins || []).find(p => p.id === pluginId)
+      setNotice(`已安装并热加载场景插件「${installed?.name || pluginId}」${installed?.version ? ` v${installed.version}` : ''}。`)
+      const refreshed = await requestStoreCatalog(client).catch(() => null)
+      if (refreshed) setStoreCatalog(refreshed)
+    } catch (e) {
+      setStoreError(errorMessage(e, `安装场景插件 ${pluginId} 失败`))
+    } finally {
+      setInstallingPluginId(null)
+    }
+  }, [client, requestStoreCatalog, requestStoreInstall])
 
   const handleRefresh = React.useCallback(async () => {
     if (!client) {
@@ -411,7 +512,7 @@ function App() {
     instancesState?.server_version ||
     serverStatus?.runningVersion ||
     client?.endpoint()?.serverVersion ||
-    '0.4.0'
+    ''
 
   return (
     <main className="reference-app" data-backend-phase={phase}>
@@ -438,17 +539,26 @@ function App() {
             phase={phase}
             busy={busy}
             error={error}
+            notice={notice}
+            dataStatus={dataStatus}
             serverStatus={serverStatus}
             plugins={plugins}
             instancesState={instancesState}
+            storeCatalog={storeCatalog}
+            storeLoading={storeLoading}
+            storeError={storeError}
+            installingPluginId={installingPluginId}
             onOpenPlugin={openPlugin}
             onOpenExternal={url => void openExternalUrl(url).catch(() => {})}
             onStopInstance={(pid, id) => void handleStopInstance(pid, id)}
+            onInstallServer={() => void handleDownloadUpdate()}
             onStartServer={() => void handleStartServer()}
             onStopServer={() => void handleStopServer()}
             onRestartServer={() => void connect({ restartBackend: true })}
             onOpenServerSettings={() => setPage({ view: 'settings', initialTab: 'server' })}
             onRefresh={() => void handleRefresh()}
+            onLoadStoreCatalog={() => void handleLoadStoreCatalog()}
+            onInstallStorePlugin={id => void handleInstallStorePlugin(id)}
           />
         ) : page.view === 'plugin' ? (
           <PluginHostPage
@@ -467,17 +577,12 @@ function App() {
             dataStatus={dataStatus}
             serverStatus={serverStatus}
             updateCheck={updateCheck}
-            releaseIndexUrl={releaseIndexUrl}
-            customBinaryPath={customBinaryPath}
             health={health}
             recentLogs={recentLogs}
             phase={phase}
             busy={busy}
             error={error}
             notice={notice}
-            onReleaseIndexUrlChange={setReleaseIndexUrl}
-            onCustomBinaryPathChange={setCustomBinaryPath}
-            onSaveUpdateConfig={handleSaveUpdateConfig}
             onCheckUpdate={handleCheckUpdate}
             onDownloadUpdate={handleDownloadUpdate}
             onClearManagedBinary={handleClearManagedBinary}

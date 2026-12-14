@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -84,5 +85,33 @@ func TestServerAuthPluginUIPluginAPIAndWebSocketRPC(t *testing.T) {
 	}
 	if !frame.OK || frame.ID != "1" || !strings.Contains(string(frame.Result), `"demo-a"`) {
 		t.Fatalf("unexpected ws response: %+v %s", frame, string(frame.Result))
+	}
+
+	// 5. WebSocket RPC pilot.store.catalog reads static catalog index cleanly
+	catPath := filepath.Join(tmp, "catalog.json")
+	catBody := `{"generatedAt":"2026-12-14T12:00:00Z","plugins":[{"id":"comfyui-colab","name":"ComfyUI x Colab","version":"0.4.0","platforms":{"windows-x86_64":{"url":"file:///tmp/demo.zip","sha256":"abc","sizeBytes":10}}}]}`
+	if err := os.WriteFile(catPath, []byte(catBody), 0o600); err != nil {
+		t.Fatalf("write catalog failed: %v", err)
+	}
+	fileURL := "file:///" + filepath.ToSlash(catPath)
+	if err := conn.WriteJSON(map[string]any{
+		"id":     "2",
+		"type":   "request",
+		"method": "pilot.store.catalog",
+		"params": map[string]any{"index_url": fileURL},
+	}); err != nil {
+		t.Fatalf("ws write store catalog failed: %v", err)
+	}
+	var catFrame struct {
+		ID     string          `json:"id"`
+		Type   string          `json:"type"`
+		OK     bool            `json:"ok"`
+		Result json.RawMessage `json:"result"`
+	}
+	if err := conn.ReadJSON(&catFrame); err != nil {
+		t.Fatalf("ws read store catalog failed: %v", err)
+	}
+	if !catFrame.OK || catFrame.ID != "2" || !strings.Contains(string(catFrame.Result), `"comfyui-colab"`) {
+		t.Fatalf("unexpected store catalog ws response: %+v %s", catFrame, string(catFrame.Result))
 	}
 }

@@ -33,6 +33,7 @@ use tauri::{Manager, WindowEvent};
 #[serde(rename_all = "camelCase")]
 struct ManagedServerStatus {
     running: bool,
+    server_installed: bool,
     phase: &'static str,
     binary_path: Option<String>,
     binary_source: Option<&'static str>,
@@ -42,6 +43,7 @@ struct ManagedServerStatus {
     http_url: Option<String>,
     runtime_error: Option<String>,
     platform_key: &'static str,
+    default_release_index_url: &'static str,
     config: ServerManagerConfig,
 }
 
@@ -52,7 +54,8 @@ async fn build_server_status(
     let running = state.is_running().await;
     let endpoint = state.current_endpoint();
     let runtime_error = state.runtime_error();
-    let resolved = server_updater::resolve_server_binary(app).ok();
+    let resolved = server_updater::resolve_server_binary(app).ok().flatten();
+    let server_installed = resolved.is_some();
     let config = server_updater::load_config(app).unwrap_or_default();
     let managed_installed = server_updater::managed_binary_path(app)
         .map(|p| p.is_file())
@@ -64,6 +67,8 @@ async fn build_server_status(
         "starting"
     } else if runtime_error.is_some() {
         "failed"
+    } else if !server_installed {
+        "not_installed"
     } else {
         "stopped"
     };
@@ -71,11 +76,18 @@ async fn build_server_status(
     let running_version = endpoint
         .as_ref()
         .map(|ep| ep.server_version.clone())
-        .or_else(|| config.installed_version.clone())
-        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string());
+        .or_else(|| {
+            if server_installed {
+                config.installed_version.clone()
+            } else {
+                None
+            }
+        })
+        .unwrap_or_default();
 
     ManagedServerStatus {
         running,
+        server_installed,
         phase,
         binary_path: resolved.as_ref().map(|r| r.path.display().to_string()),
         binary_source: resolved.as_ref().map(|r| r.source),
@@ -85,6 +97,7 @@ async fn build_server_status(
         http_url: endpoint.as_ref().map(|ep| ep.http_url.clone()),
         runtime_error,
         platform_key: server_updater::current_platform_key(),
+        default_release_index_url: server_updater::DEFAULT_SERVER_INDEX_URL,
         config,
     }
 }
@@ -184,6 +197,7 @@ async fn server_download_update(
         &app,
         &check.download_url,
         check.sha256.as_deref(),
+        check.size_bytes,
     )
     .await?;
 
@@ -208,12 +222,6 @@ async fn server_clear_managed_binary(
     state.stop().await;
     state.clear_runtime_state();
     server_updater::clear_managed_binary(&app)?;
-    let state_inner = state.inner().clone();
-    if let Err(error) = start_backend(app.clone(), state_inner).await {
-        state.set_runtime_error(error.clone());
-        return Err(error);
-    }
-    let _ = state.endpoint().await?;
     Ok(build_server_status(&app, state.inner()).await)
 }
 
@@ -241,10 +249,12 @@ async fn pick_data_dir(
     data_dir::save_data_dir(&app, &path)?;
     state.stop().await;
     state.clear_runtime_state();
-    let state_inner = state.inner().clone();
-    if let Err(error) = start_backend(app.clone(), state_inner).await {
-        state.set_runtime_error(error.clone());
-        return Err(error);
+    if matches!(server_updater::resolve_server_binary(&app), Ok(Some(_))) {
+        let state_inner = state.inner().clone();
+        if let Err(error) = start_backend(app.clone(), state_inner).await {
+            state.set_runtime_error(error.clone());
+            return Err(error);
+        }
     }
     Ok(Some(data_dir::data_dir_status(&app, None)?))
 }
@@ -257,10 +267,12 @@ async fn reset_data_dir(
     data_dir::clear_data_dir(&app)?;
     state.stop().await;
     state.clear_runtime_state();
-    let state_inner = state.inner().clone();
-    if let Err(error) = start_backend(app.clone(), state_inner).await {
-        state.set_runtime_error(error.clone());
-        return Err(error);
+    if matches!(server_updater::resolve_server_binary(&app), Ok(Some(_))) {
+        let state_inner = state.inner().clone();
+        if let Err(error) = start_backend(app.clone(), state_inner).await {
+            state.set_runtime_error(error.clone());
+            return Err(error);
+        }
     }
     data_dir::data_dir_status(&app, None)
 }
@@ -402,9 +414,11 @@ fn main() {
             let handle = app.handle().clone();
             let state = backend_state_setup.clone();
             tauri::async_runtime::spawn(async move {
-                if let Err(error) = start_backend(handle, state).await {
-                    backend_state_setup.set_runtime_error(error.clone());
-                    eprintln!("[compute-pilot-desktop] {error}");
+                if matches!(server_updater::resolve_server_binary(&handle), Ok(Some(_))) {
+                    if let Err(error) = start_backend(handle, state).await {
+                        backend_state_setup.set_runtime_error(error.clone());
+                        eprintln!("[compute-pilot-desktop] {error}");
+                    }
                 }
             });
             Ok(())

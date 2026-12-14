@@ -149,6 +149,31 @@ func (s *Server) dispatchWS(ctx context.Context, method string, params json.RawM
 			return nil, err
 		}
 		return s.backend.Invoke(ctx, p.Action, p.Request)
+	case "pilot.store.catalog":
+		sb, ok := s.backend.(StoreBackend)
+		if !ok {
+			return nil, fmt.Errorf("plugin store not supported")
+		}
+		var p struct {
+			IndexURL string `json:"index_url,omitempty"`
+		}
+		if len(params) > 0 {
+			_ = json.Unmarshal(params, &p)
+		}
+		return sb.StoreCatalog(ctx, p.IndexURL)
+	case "pilot.store.install":
+		sb, ok := s.backend.(StoreBackend)
+		if !ok {
+			return nil, fmt.Errorf("plugin store not supported")
+		}
+		var p struct {
+			ID       string `json:"id"`
+			IndexURL string `json:"index_url,omitempty"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, err
+		}
+		return sb.InstallPlugin(ctx, p.ID, p.IndexURL)
 	default:
 		return nil, fmt.Errorf("unknown rpc method: %s", method)
 	}

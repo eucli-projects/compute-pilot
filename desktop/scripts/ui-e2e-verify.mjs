@@ -98,6 +98,7 @@ function findExternalPluginPackage() {
   const candidates = [
     envDir || '',
     path.resolve(REPO_ROOT, '..', 'runtime', 'data', 'installed-plugins', 'comfyui-colab'),
+    path.resolve(REPO_ROOT, '..', '..', '..', 'runtime', 'data', 'installed-plugins', 'comfyui-colab'),
     path.resolve(REPO_ROOT, '..', '..', 'compute-pilot-plugins-dev-space', 'compute-pilot-plugins', '.tmp', 'e2e-plugin-pkg', 'comfyui-colab'),
   ].filter(Boolean)
   for (const dir of candidates) {
@@ -362,6 +363,46 @@ function seedPopulatedDataDir(dataDir) {
     path.join(outputsDir, 'e2e_render_002.png'),
     createTestPngBuffer(512, 512, [15, 118, 110], [45, 212, 191]),
   )
+
+  const mockCatalogPath = path.join(dataDir, 'mock-plugin-catalog.json')
+  fs.writeFileSync(
+    mockCatalogPath,
+    JSON.stringify(
+      {
+        generatedAt: '2026-12-14T12:00:00Z',
+        plugins: [
+          {
+            id: 'comfyui-colab',
+            name: 'ComfyUI × Colab',
+            description: '云端 Colab GPU / TPU 算力编排、模型拉取与本地画廊控制台',
+            version: '0.4.0',
+            tag: 'comfyui-colab-v0.4.0',
+            tags: ['comfyui', 'colab', 'gpu', 'tpu'],
+            platforms: {
+              'windows-x86_64': {
+                fileName: 'comfyui-colab-v0.4.0-windows-x86_64.zip',
+                url: 'file:///' + mockCatalogPath.replace(/\\/g, '/'),
+                sha256: '0000000000000000000000000000000000000000000000000000000000000000',
+                sizeBytes: 1234,
+              },
+            },
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+  )
+  fs.writeFileSync(
+    path.join(dataDir, 'server-config.json'),
+    JSON.stringify(
+      {
+        plugin_index_url: 'file:///' + mockCatalogPath.replace(/\\/g, '/'),
+      },
+      null,
+      2,
+    ),
+  )
 }
 
 function attachErrorCollectors(page, label) {
@@ -385,26 +426,29 @@ function attachErrorCollectors(page, label) {
 }
 
 function buildTauriShimScript() {
-  return ({ wsUrl, httpUrl, token, dataDir, serverVersion }) => {
+  return ({ wsUrl, httpUrl, token, dataDir, serverVersion, initiallyInstalled = true }) => {
     const callbacks = new Map()
     let cbSeq = 1
-    const serverStatus = {
-      running: true,
-      managed: true,
-      pid: 99999,
-      binaryPath: 'compute-pilotd.exe',
-      binarySource: 'bundled',
-      runningVersion: serverVersion,
+    let installed = Boolean(initiallyInstalled)
+    const makeServerStatus = () => ({
+      running: installed,
+      serverInstalled: installed,
+      phase: installed ? 'ready' : 'not_installed',
+      binaryPath: installed ? `${dataDir}\\server\\compute-pilotd.exe` : null,
+      binarySource: installed ? 'managed' : null,
+      managedBinaryInstalled: installed,
+      runningVersion: installed ? serverVersion : '',
       platformKey: 'windows-x86_64',
-      httpUrl,
-      wsUrl,
-      lastError: null,
+      httpUrl: installed ? httpUrl : null,
+      wsUrl: installed ? wsUrl : null,
+      runtimeError: null,
+      defaultReleaseIndexUrl: 'https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json',
       config: { releaseIndexUrl: '', customBinaryPath: '' },
-    }
+    })
     const dataDirStatus = {
       dataDir,
       defaultDataDir: dataDir,
-      configuredDataDir: dataDir,
+      configuredDataDir: null,
       writable: true,
       error: null,
     }
@@ -424,6 +468,7 @@ function buildTauriShimScript() {
       async invoke(cmd) {
         switch (cmd) {
           case 'backend_endpoint':
+            if (!installed) throw new Error('尚未安装 Compute Pilot 服务端')
             return {
               mode: 'direct',
               transport: 'local-websocket',
@@ -436,7 +481,13 @@ function buildTauriShimScript() {
           case 'server_status':
           case 'start_server':
           case 'stop_server':
-            return serverStatus
+            return makeServerStatus()
+          case 'server_download_update':
+            installed = true
+            return makeServerStatus()
+          case 'server_clear_managed_binary':
+            installed = false
+            return makeServerStatus()
           case 'data_dir_status':
           case 'reset_data_dir':
             return dataDirStatus
@@ -476,6 +527,89 @@ async function measureLayoutGeometry(frame) {
   })
 }
 
+async function runScenarioZeroCleanFirstRun(browser, binaryPath, staticSrv) {
+  console.log('\n=== Scenario 0: Pure Thin-Shell Clean Blank First-Run Onboarding ===')
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cp-e2e-clean-'))
+  const token = 'e2e-session-token-clean'
+  const mockCatalogPath = path.join(tmpDir, 'mock-plugin-catalog.json')
+  fs.writeFileSync(
+    mockCatalogPath,
+    JSON.stringify(
+      {
+        generatedAt: '2026-12-14T12:00:00Z',
+        plugins: [
+          {
+            id: 'comfyui-colab',
+            name: 'ComfyUI × Colab',
+            description: '云端 Colab GPU / TPU 算力编排、模型拉取与本地画廊控制台',
+            version: '0.4.0',
+            tags: ['comfyui', 'colab', 'gpu'],
+            platforms: {
+              'windows-x86_64': {
+                fileName: 'comfyui-colab-v0.4.0-windows-x86_64.zip',
+                url: 'file:///' + mockCatalogPath.replace(/\\/g, '/'),
+                sha256: '0000000000000000000000000000000000000000000000000000000000000000',
+                sizeBytes: 1234,
+              },
+            },
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+  )
+  fs.writeFileSync(
+    path.join(tmpDir, 'server-config.json'),
+    JSON.stringify({ plugin_index_url: 'file:///' + mockCatalogPath.replace(/\\/g, '/') }, null, 2),
+  )
+  const sidecar = await startSidecar(binaryPath, tmpDir, token)
+
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 } })
+  const page = await context.newPage()
+  const errors = attachErrorCollectors(page, 'Scenario0')
+
+  await page.addInitScript(buildTauriShimScript(), {
+    wsUrl: sidecar.wsUrl,
+    httpUrl: sidecar.baseUrl,
+    token,
+    dataDir: tmpDir,
+    serverVersion: '0.4.1',
+    initiallyInstalled: false,
+  })
+
+  try {
+    // 1. Brand-new blank install: ZERO server installed, ZERO errors, calm onboarding card
+    await page.goto(staticSrv.url, { waitUntil: 'networkidle' })
+    await page.waitForSelector('text=未安装服务端', { timeout: 10_000 })
+    await page.waitForSelector('text=安装 Compute Pilot 服务端', { timeout: 10_000 })
+    assert.equal(await page.locator('[role="alert"]').count(), 0, '全新安装未装服务端时不应显示红色错误横幅')
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '00-clean-first-run-no-server.png') })
+    console.log('  [PASS] 00-clean-first-run-no-server.png verified (calm blank onboarding, 0 errors)')
+
+    // 2. Click one-click server download & start -> transitions to 0-plugin blank Plugin Center
+    await page.click('button:has-text("一键下载并启动服务端")')
+    await page.waitForSelector('text=服务端在线', { timeout: 10_000 })
+    await page.waitForSelector('text=已安装插件 (0)', { timeout: 10_000 })
+    await page.waitForSelector('text=前往场景插件商店', { timeout: 10_000 })
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '00b-server-ready-zero-plugins.png') })
+    console.log('  [PASS] 00b-server-ready-zero-plugins.png verified (0 plugins after fresh server install)')
+
+    // 3. Open Plugin Store -> shows remote plugin ready for one-click install
+    await page.click('button:has-text("前往场景插件商店")')
+    await page.waitForSelector('text=官方场景插件商店', { timeout: 10_000 })
+    await page.waitForSelector('button:has-text("一键安装 v0.4.0")', { timeout: 10_000 })
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '00c-store-ready-to-install.png') })
+    console.log('  [PASS] 00c-store-ready-to-install.png verified (one-click install ready)')
+
+    assert.deepEqual(errors, [], `Scenario 0 捕获到运行时/网络错误:\n${errors.join('\n')}`)
+  } finally {
+    await context.close()
+    await sidecar.stop()
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
+}
+
 async function runScenarioA(browser, binaryPath, pluginPkgDir, staticSrv) {
   console.log('\n=== Scenario A: Partitioned Fixed-Viewport UI + Dark Zoomable Lightbox ===')
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cp-e2e-a-'))
@@ -493,7 +627,8 @@ async function runScenarioA(browser, binaryPath, pluginPkgDir, staticSrv) {
     httpUrl: sidecar.baseUrl,
     token,
     dataDir: tmpDir,
-    serverVersion: '0.4.0',
+    serverVersion: '0.4.1',
+    initiallyInstalled: true,
   })
 
   try {
@@ -505,6 +640,14 @@ async function runScenarioA(browser, binaryPath, pluginPkgDir, staticSrv) {
     assert.ok(homeOverflow <= 2, `Desktop Home 存在横向溢出: ${homeOverflow}px`)
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '01-desktop-home.png') })
     console.log('  [PASS] 01-desktop-home.png rendered cleanly')
+
+    // 1b. Switch to Scenario Plugin Store tab & verify catalog rendering
+    await page.click('button[role="tab"]:has-text("场景插件商店")')
+    await page.waitForSelector('text=官方场景插件商店', { timeout: 10_000 })
+    await page.waitForSelector('text=已安装最新', { timeout: 10_000 })
+    await page.screenshot({ path: path.join(SCREENSHOT_DIR, '01b-desktop-plugin-store.png') })
+    await page.click('button[role="tab"]:has-text("已安装插件")')
+    console.log('  [PASS] 01b-desktop-plugin-store.png rendered cleanly')
 
     // 2. Enter Plugin Workbench
     await page.click('text=ComfyUI × Colab')
@@ -706,8 +849,13 @@ async function runScenarioA(browser, binaryPath, pluginPkgDir, staticSrv) {
     // 9. Desktop Settings Page
     await page.click('button[aria-label="服务器与设置"]')
     await page.waitForSelector('text=数据目录', { timeout: 5_000 })
+    await page.waitForSelector('text=https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json', { timeout: 5_000 })
+    const inputCount = await page.locator('.reference-settings-panel input').count()
+    assert.equal(inputCount, 0, '服务端在线更新应完全内置，不应在主设置页暴露冗余输入框')
+    const dlDisabled = await page.locator('button:has-text("下载并更新服务端")').isDisabled()
+    assert.equal(dlDisabled, false, '下载并更新服务端按钮应直接可用')
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '11-desktop-settings.png') })
-    console.log('  [PASS] 11-desktop-settings.png verified')
+    console.log('  [PASS] 11-desktop-settings.png verified (zero manual inputs, built-in official channel active)')
 
     assert.deepEqual(errors, [], `Scenario A 捕获到运行时/网络错误:\n${errors.join('\n')}`)
   } catch (err) {
@@ -776,6 +924,7 @@ async function main() {
   const staticSrv = await startStaticServer(DIST_DIR)
   const browser = await chromium.launch(launchOpts)
   try {
+    await runScenarioZeroCleanFirstRun(browser, binaryPath, staticSrv)
     await runScenarioA(browser, binaryPath, pluginPkgDir, staticSrv)
     await runScenarioB(browser, binaryPath, pluginPkgDir)
     console.log('\nALL PLAYWRIGHT UI E2E CHECKS PASSED (0 errors, 0px jump, 0.00 CU)')

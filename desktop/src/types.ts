@@ -20,17 +20,21 @@ export type ServerManagerConfig = {
   lastKnownLatest?: string | null
 }
 
+export type BackendPhase = 'starting' | 'ready' | 'stopped' | 'not_installed' | 'failed'
+
 export type ManagedServerStatus = {
   running: boolean
-  phase: 'ready' | 'starting' | 'stopped' | 'failed'
+  serverInstalled: boolean
+  phase: BackendPhase
   binaryPath?: string | null
-  binarySource?: 'custom' | 'managed' | 'bundled' | null
+  binarySource?: 'custom' | 'managed' | null
   managedBinaryInstalled: boolean
   runningVersion: string
   wsUrl?: string | null
   httpUrl?: string | null
   runtimeError?: string | null
   platformKey: string
+  defaultReleaseIndexUrl?: string
   config: ServerManagerConfig
 }
 
@@ -41,6 +45,7 @@ export type ServerUpdateCheckResult = {
   platformKey: string
   downloadUrl: string
   sha256?: string | null
+  sizeBytes?: number | null
   notes?: string | null
   checkedAt: string
 }
@@ -67,6 +72,28 @@ export type PluginSummary = {
 export type PluginsResponse = {
   default_plugin: string
   plugins: PluginSummary[]
+}
+
+export type StorePluginItem = {
+  id: string
+  name: string
+  description?: string
+  version: string
+  tag?: string
+  tags?: string[]
+  updatedAt?: string
+  installed_version?: string
+  installed: boolean
+  update_available: boolean
+  platform_key: string
+  platform_ready: boolean
+}
+
+export type StoreCatalogResponse = {
+  index_url: string
+  generated_at?: string
+  platform_key: string
+  plugins: StorePluginItem[]
 }
 
 export type InstanceSummary = {

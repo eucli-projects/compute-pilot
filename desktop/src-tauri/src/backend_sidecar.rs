@@ -83,7 +83,8 @@ fn spawn_backend_child(
 ) -> Result<(Child, ChildStdout), String> {
     let data_dir = data_dir::resolve_data_dir(app)?;
     data_dir::ensure_writable_dir(&data_dir)?;
-    let resolved = server_updater::resolve_server_binary(app)?;
+    let resolved = server_updater::resolve_server_binary(app)?
+        .ok_or_else(|| "尚未安装 Compute Pilot 服务端，请先点击一键下载并启动".to_string())?;
 
     let mut cmd = Command::new(&resolved.path);
     cmd.env_remove(crate::launch_config::WEBVIEW2_USER_DATA_FOLDER_ENV);

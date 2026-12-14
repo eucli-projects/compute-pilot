@@ -67,6 +67,12 @@ body {
   -webkit-user-select: none;
 }
 
+.pilot-topbar-logo {
+  flex: 0 0 auto;
+  display: block;
+  border-radius: 6px;
+}
+
 .reference-topbar-title {
   min-width: 0;
   font-size: 14px;
@@ -116,6 +122,11 @@ body {
 .pilot-topbar-status-failed {
   background: var(--reference-danger-soft);
   color: var(--reference-danger);
+}
+
+.pilot-topbar-status-not_installed {
+  background: var(--reference-accent-soft);
+  color: var(--reference-accent);
 }
 
 .pilot-status-dot {
@@ -274,6 +285,107 @@ body {
   color: var(--reference-text-muted);
   font-size: 13px;
   line-height: 1.6;
+}
+
+.pilot-onboarding-card {
+  max-width: 680px;
+  margin: 28px auto 0;
+  padding: 32px 34px;
+  border-radius: 22px;
+  background: var(--reference-surface);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pilot-onboarding-kicker {
+  width: fit-content;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--reference-accent);
+  background: var(--reference-accent-soft);
+}
+
+.pilot-onboarding-card h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.pilot-onboarding-dl {
+  margin: 4px 0 0;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--reference-backdrop);
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 10px 14px;
+}
+
+.pilot-onboarding-dl dt {
+  color: var(--reference-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.pilot-onboarding-dl dd {
+  margin: 0;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.pilot-onboarding-actions {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.pilot-onboarding-foot {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--reference-text-muted);
+}
+
+.pilot-empty-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pilot-home-tabs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pilot-store-card {
+  border: 0;
+  border-radius: 18px;
+  padding: 20px 22px;
+  background: var(--reference-surface);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pilot-store-actions {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .pilot-instance-list {
@@ -734,6 +846,10 @@ body {
   opacity: 0.45;
 }
 
+.pilot-update-dl {
+  margin-top: 14px !important;
+}
+
 .pilot-update-card {
   margin-top: 14px;
   padding: 14px 16px;
@@ -816,6 +932,11 @@ body {
 .reference-status-stopped {
   color: var(--reference-text-muted);
   background: var(--reference-surface-muted);
+}
+
+.reference-status-not_installed {
+  color: var(--reference-accent);
+  background: var(--reference-accent-soft);
 }
 
 .trackless-slider {

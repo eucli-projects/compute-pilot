@@ -1,5 +1,5 @@
 import * as React from 'react'
-import type { AppPage } from './types'
+import type { AppPage, BackendPhase } from './types'
 
 type WindowControlActions = {
   minimize: () => Promise<void> | void
@@ -10,7 +10,7 @@ type WindowControlActions = {
 type PilotTopbarProps = {
   page: AppPage
   standalone: boolean
-  phase: 'starting' | 'ready' | 'stopped' | 'failed'
+  phase: BackendPhase
   serverVersion: string
   activeInstanceCount: number
   onBack: () => void
@@ -22,6 +22,26 @@ type PilotTopbarProps = {
 
 function run(action: () => Promise<void> | void) {
   Promise.resolve(action()).catch(() => {})
+}
+
+function IconBrandMark() {
+  return (
+    <svg className="pilot-topbar-logo" aria-hidden="true" viewBox="0 0 64 64" width="22" height="22">
+      <defs>
+        <linearGradient id="cpTopBg" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#18181B" />
+          <stop offset="100%" stopColor="#27272A" />
+        </linearGradient>
+        <linearGradient id="cpTopBolt" x1="28" y1="18" x2="46" y2="46" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#6366F1" />
+        </linearGradient>
+      </defs>
+      <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#cpTopBg)" />
+      <path d="M40.5 21.5A15 15 0 1 0 40.5 42.5" fill="none" stroke="#FFFFFF" strokeWidth="5.5" strokeLinecap="round" />
+      <path d="M39 20l-8.5 13h7.2L34 45l12-15.5h-7.2L39 20z" fill="url(#cpTopBolt)" />
+    </svg>
+  )
 }
 
 function IconSettings() {
@@ -64,12 +84,14 @@ function WindowControls({ actions }: { actions: WindowControlActions }) {
   )
 }
 
-function phaseLabel(phase: PilotTopbarProps['phase']): string {
+function phaseLabel(phase: BackendPhase): string {
   switch (phase) {
     case 'ready':
       return '服务端在线'
     case 'starting':
       return '服务端启动中'
+    case 'not_installed':
+      return '未安装服务端'
     case 'stopped':
       return '服务端已停止'
     case 'failed':
@@ -111,7 +133,9 @@ export function PilotTopbar(props: PilotTopbarProps) {
         <button type="button" className="reference-icon-button" onClick={onBack} aria-label="返回插件中心">
           <IconBack />
         </button>
-      ) : null}
+      ) : (
+        <IconBrandMark />
+      )}
 
       <div className="reference-topbar-title" aria-live="polite">{title}</div>
 
@@ -124,7 +148,7 @@ export function PilotTopbar(props: PilotTopbarProps) {
       <div className={`pilot-topbar-status pilot-topbar-status-${phase}`}>
         <span className="pilot-status-dot" aria-hidden="true" />
         <span>{phaseLabel(phase)}</span>
-        <span className="pilot-topbar-ver">v{serverVersion}</span>
+        {serverVersion ? <span className="pilot-topbar-ver">v{serverVersion}</span> : null}
         {activeInstanceCount > 0 ? (
           <span className="pilot-topbar-count">{activeInstanceCount} 实例运行中</span>
         ) : null}

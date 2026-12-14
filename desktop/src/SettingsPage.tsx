@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { SettingsTabs, type SettingsTabItem } from './components/SettingsTabs'
 import type {
+  BackendPhase,
   DataDirStatus,
   FwLaunchInfo,
   ManagedServerStatus,
@@ -8,6 +9,9 @@ import type {
 } from './types'
 
 type SettingsTab = 'server' | 'data' | 'diagnostics'
+
+const FALLBACK_SERVER_INDEX_URL =
+  'https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json'
 
 const SETTINGS_TABS: Array<SettingsTabItem<SettingsTab>> = [
   { id: 'server', label: '服务器管理与更新' },
@@ -23,17 +27,12 @@ type SettingsPageProps = {
   dataStatus: DataDirStatus | null
   serverStatus: ManagedServerStatus | null
   updateCheck: ServerUpdateCheckResult | null
-  releaseIndexUrl: string
-  customBinaryPath: string
   health: Record<string, unknown> | null
   recentLogs: string[]
-  phase: 'starting' | 'ready' | 'stopped' | 'failed'
+  phase: BackendPhase
   busy: boolean
   error: string | null
   notice: string | null
-  onReleaseIndexUrlChange: (value: string) => void
-  onCustomBinaryPathChange: (value: string) => void
-  onSaveUpdateConfig: () => Promise<void> | void
   onCheckUpdate: () => Promise<void> | void
   onDownloadUpdate: () => Promise<void> | void
   onClearManagedBinary: () => Promise<void> | void
@@ -54,10 +53,9 @@ function FieldValue({ label, value }: { label: string; value: React.ReactNode })
 }
 
 function sourceText(source?: ManagedServerStatus['binarySource']): string {
-  if (source === 'managed') return '托管更新目录（已在线更新）'
+  if (source === 'managed') return '便携托管目录（官方在线安装）'
   if (source === 'custom') return '自定义本机路径'
-  if (source === 'bundled') return '客户端内置侧车'
-  return '未知或开发桥接'
+  return '尚未安装'
 }
 
 export function SettingsPage(props: SettingsPageProps) {
@@ -69,17 +67,12 @@ export function SettingsPage(props: SettingsPageProps) {
     dataStatus,
     serverStatus,
     updateCheck,
-    releaseIndexUrl,
-    customBinaryPath,
     health,
     recentLogs,
     phase,
     busy,
     error,
     notice,
-    onReleaseIndexUrlChange,
-    onCustomBinaryPathChange,
-    onSaveUpdateConfig,
     onCheckUpdate,
     onDownloadUpdate,
     onClearManagedBinary,
@@ -91,6 +84,10 @@ export function SettingsPage(props: SettingsPageProps) {
   } = props
 
   const [activeTab, setActiveTab] = React.useState<SettingsTab>(initialTab)
+  const effectiveIndexUrl =
+    serverStatus?.config.releaseIndexUrl?.trim() ||
+    serverStatus?.defaultReleaseIndexUrl ||
+    FALLBACK_SERVER_INDEX_URL
 
   const renderPanel = (tab: SettingsTab, content: React.ReactNode) => (
     <div
@@ -122,63 +119,52 @@ export function SettingsPage(props: SettingsPageProps) {
                     ? '运行中'
                     : phase === 'starting'
                       ? '启动中'
-                      : phase === 'stopped'
-                        ? '已停止'
-                        : '异常'}
+                      : phase === 'not_installed'
+                        ? '未安装'
+                        : phase === 'stopped'
+                          ? '已停止'
+                          : '异常'}
                 </span>
               </div>
               <dl>
-                <FieldValue label="当前版本" value={serverStatus?.runningVersion ? `v${serverStatus.runningVersion}` : '读取中'} />
+                <FieldValue label="当前版本" value={serverStatus?.runningVersion ? `v${serverStatus.runningVersion}` : '未安装'} />
                 <FieldValue label="程序来源" value={sourceText(serverStatus?.binarySource)} />
-                <FieldValue label="运行路径" value={serverStatus?.binaryPath || '未解析'} />
+                <FieldValue label="运行路径" value={serverStatus?.binaryPath || '尚未安装'} />
                 <FieldValue label="本地接口" value={serverStatus?.httpUrl || '未启动'} />
                 <FieldValue label="当前平台" value={serverStatus?.platformKey || 'unknown'} />
               </dl>
               <div className="reference-actions">
-                <button type="button" onClick={onStartServer} disabled={busy || phase === 'ready'}>启动服务端</button>
-                <button type="button" onClick={onStopServer} disabled={busy || phase === 'stopped'}>停止服务端</button>
-                <button type="button" onClick={onRestartBackend} disabled={busy}>重启服务端</button>
+                <button type="button" onClick={onStartServer} disabled={busy || phase === 'ready' || !serverStatus?.serverInstalled}>启动服务端</button>
+                <button type="button" onClick={onStopServer} disabled={busy || phase === 'stopped' || phase === 'not_installed'}>停止服务端</button>
+                <button type="button" onClick={onRestartBackend} disabled={busy || !serverStatus?.serverInstalled}>重启服务端</button>
                 {serverStatus?.managedBinaryInstalled ? (
-                  <button type="button" onClick={onClearManagedBinary} disabled={busy}>还原为内置版本</button>
+                  <button type="button" onClick={onClearManagedBinary} disabled={busy}>移除本地服务端</button>
                 ) : null}
               </div>
             </article>
 
             <article className="reference-panel">
-              <h2>服务端下载与在线更新</h2>
+              <h2>服务端在线更新</h2>
               <p className="reference-muted">
-                配置发布索引 JSON 地址（例如 GitHub 静态索引）后，客户端可检查新版本、校验 SHA-256 并自动停服替换升级。
+                已内置官方静态发布索引，无需任何手动填写；点击下方按钮即可检查新版本、校验字节长度与 SHA-256 并自动下载或升级至当前便携数据目录。
               </p>
-              <div className="pilot-form-stack">
-                <label className="reference-field">
-                  <span>发布索引 JSON 地址（https:// 或 file://）</span>
-                  <input
-                    value={releaseIndexUrl}
-                    placeholder="https://example.github.io/compute-pilot/release-index.json"
-                    onChange={event => onReleaseIndexUrlChange(event.target.value)}
-                  />
-                </label>
-
-                <label className="reference-field">
-                  <span>自定义服务端路径（可选，留空则优先使用托管更新版或内置侧车）</span>
-                  <input
-                    value={customBinaryPath}
-                    placeholder="留空自动解析"
-                    onChange={event => onCustomBinaryPathChange(event.target.value)}
-                  />
-                </label>
-              </div>
+              <dl className="pilot-update-dl">
+                <FieldValue label="更新通道" value="官方静态索引（客户端内置）" />
+                <FieldValue label="索引地址" value={<span className="pilot-mono-small">{effectiveIndexUrl}</span>} />
+                {serverStatus?.config.lastKnownLatest ? (
+                  <FieldValue label="最近检出" value={`v${serverStatus.config.lastKnownLatest}`} />
+                ) : null}
+              </dl>
 
               <div className="reference-actions">
-                <button type="button" onClick={onSaveUpdateConfig} disabled={busy}>保存配置</button>
                 <button type="button" onClick={onCheckUpdate} disabled={busy}>检查更新</button>
                 <button
                   type="button"
                   className="pilot-btn-accent-inline"
                   onClick={onDownloadUpdate}
-                  disabled={busy || !releaseIndexUrl.trim()}
+                  disabled={busy}
                 >
-                  下载并更新服务端
+                  {serverStatus?.serverInstalled ? '下载并更新服务端' : '一键下载并安装服务端'}
                 </button>
               </div>
 
@@ -186,11 +172,15 @@ export function SettingsPage(props: SettingsPageProps) {
                 <div className="pilot-update-card">
                   <div className="pilot-update-head">
                     <strong>
-                      {updateCheck.updateAvailable
-                        ? `发现新版本 v${updateCheck.latestVersion}`
-                        : `当前已是最新版本（v${updateCheck.latestVersion}）`}
+                      {!updateCheck.currentVersion
+                        ? `可安装官方版本 v${updateCheck.latestVersion}`
+                        : updateCheck.updateAvailable
+                          ? `发现新版本 v${updateCheck.latestVersion}`
+                          : `当前已是最新版本（v${updateCheck.latestVersion}）`}
                     </strong>
-                    <span className="pilot-subtle">当前 v{updateCheck.currentVersion} · {updateCheck.platformKey}</span>
+                    <span className="pilot-subtle">
+                      {updateCheck.currentVersion ? `当前 v${updateCheck.currentVersion} · ` : ''}{updateCheck.platformKey}
+                    </span>
                   </div>
                   {updateCheck.notes ? <p className="pilot-subtle">{updateCheck.notes}</p> : null}
                   {updateCheck.sha256 ? <p className="pilot-mono-small">SHA-256: {updateCheck.sha256}</p> : null}

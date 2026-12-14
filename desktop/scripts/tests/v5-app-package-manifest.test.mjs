@@ -23,6 +23,11 @@ test('应用清单源位于应用根目录且可完整装载', async () => {
   assert.deepEqual(Object.keys(config.profiles).sort(), ['dev', 'release'])
   for (const profile of Object.values(config.profiles)) {
     assert.ok(profile.files.some(file => file.to === config.executable))
+    assert.equal(
+      profile.files.some(file => /compute-pilotd/i.test(file.to) || /compute-pilotd/i.test(file.from)),
+      false,
+      '桌面端为纯轻量外壳，严禁随包夹带 compute-pilotd 服务端二进制',
+    )
   }
 })
 
