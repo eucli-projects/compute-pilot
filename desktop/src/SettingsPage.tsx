@@ -32,7 +32,6 @@ type SettingsPageProps = {
   phase: BackendPhase
   busy: boolean
   error: string | null
-  notice: string | null
   onCheckUpdate: () => Promise<void> | void
   onDownloadUpdate: () => Promise<void> | void
   onClearManagedBinary: () => Promise<void> | void
@@ -72,7 +71,6 @@ export function SettingsPage(props: SettingsPageProps) {
     phase,
     busy,
     error,
-    notice,
     onCheckUpdate,
     onDownloadUpdate,
     onClearManagedBinary,
@@ -106,7 +104,6 @@ export function SettingsPage(props: SettingsPageProps) {
       <div className="pilot-shell-container">
         <SettingsTabs items={SETTINGS_TABS} value={activeTab} onChange={setActiveTab} ariaLabel="设置分类" />
 
-        {notice ? <div className="pilot-notice-card" role="status">{notice}</div> : null}
         {error ? <div className="reference-error-card" role="alert">{error}</div> : null}
 
         {renderPanel('server', (

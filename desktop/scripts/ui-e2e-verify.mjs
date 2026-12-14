@@ -587,13 +587,17 @@ async function runScenarioZeroCleanFirstRun(browser, binaryPath, staticSrv) {
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '00-clean-first-run-no-server.png') })
     console.log('  [PASS] 00-clean-first-run-no-server.png verified (calm blank onboarding, 0 errors)')
 
-    // 2. Click one-click server download & start -> transitions to 0-plugin blank Plugin Center
+    // 2. Click one-click server download & start -> transitions to 0-plugin blank Plugin Center with floating auto-dismiss Toast
     await page.click('button:has-text("一键下载并启动服务端")')
     await page.waitForSelector('text=服务端在线', { timeout: 10_000 })
     await page.waitForSelector('text=已安装插件 (0)', { timeout: 10_000 })
     await page.waitForSelector('text=前往场景插件商店', { timeout: 10_000 })
+    await page.waitForSelector('.pilot-toast[role="status"]', { timeout: 5_000 })
+    const toastPos = await page.evaluate(() => getComputedStyle(document.querySelector('.pilot-toast')).position)
+    assert.equal(toastPos, 'fixed', '成功提示应为悬浮 Toast（position: fixed），不得占位撑开页面')
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, '00b-server-ready-zero-plugins.png') })
-    console.log('  [PASS] 00b-server-ready-zero-plugins.png verified (0 plugins after fresh server install)')
+    await page.waitForFunction(() => document.querySelectorAll('.pilot-toast').length === 0, { timeout: 6_000 })
+    console.log('  [PASS] 00b-server-ready-zero-plugins.png verified (floating Toast shown & auto-dismissed cleanly)')
 
     // 3. Open Plugin Store -> shows remote plugin ready for one-click install
     await page.click('button:has-text("前往场景插件商店")')
