@@ -30,6 +30,7 @@ import type {
   ManagedServerStatus,
   PluginSummary,
   PluginsResponse,
+  ServerAccessInfo,
   ServerUpdateCheckResult,
   StoreCatalogResponse,
 } from './types'
@@ -66,6 +67,7 @@ function App() {
   const [storeLoading, setStoreLoading] = React.useState(false)
   const [installingPluginId, setInstallingPluginId] = React.useState<string | null>(null)
   const [health, setHealth] = React.useState<Record<string, unknown> | null>(null)
+  const [serverAccess, setServerAccess] = React.useState<ServerAccessInfo | null>(null)
   const [recentLogs, setRecentLogs] = React.useState<string[]>([])
   const [client, setClient] = React.useState<DirectClient | null>(null)
   const [phase, setPhase] = React.useState<BackendPhase>('starting')
@@ -127,15 +129,17 @@ function App() {
   }, [syncServerStatus])
 
   const loadSnapshot = React.useCallback(async (activeClient: DirectClient) => {
-    const [nextPlugins, nextInstances, nextHealth, nextLogs] = await Promise.all([
+    const [nextPlugins, nextInstances, nextHealth, nextLogs, nextAccess] = await Promise.all([
       activeClient.request<PluginsResponse>('pilot.plugins'),
       activeClient.request<InstancesResponse>('pilot.instances'),
       activeClient.request<Record<string, unknown>>('pilot.health'),
       activeClient.request<{ lines?: string[] }>('pilot.logs.recent').catch(() => ({ lines: [] })),
+      activeClient.request<ServerAccessInfo>('pilot.server.access').catch(() => null),
     ])
     setPlugins(nextPlugins)
     setInstancesState(nextInstances)
     setHealth(nextHealth)
+    setServerAccess(nextAccess)
     if (Array.isArray(nextLogs?.lines)) {
       setRecentLogs(nextLogs.lines)
     }
@@ -509,6 +513,20 @@ function App() {
     }
   }, [client, connect, loadSnapshot, refreshHostState, showError])
 
+  const handleRotateServerApiKey = React.useCallback(async () => {
+    if (!client) return
+    setBusy(true)
+    try {
+      const next = await client.request<ServerAccessInfo>('pilot.server.access.rotate')
+      setServerAccess(next)
+      setNotice('服务端长期 API 密钥已重新生成并热生效（旧密钥立即失效，请同步更新 CLI 配置）。')
+    } catch (e) {
+      showError(errorMessage(e, '重新生成服务端 API 密钥失败'))
+    } finally {
+      setBusy(false)
+    }
+  }, [client, setNotice, showError])
+
   const openPlugin = React.useCallback((plugin: PluginSummary) => {
     setPluginReloadNonce(0)
     setPage({ view: 'plugin', plugin })
@@ -580,6 +598,7 @@ function App() {
             dataStatus={dataStatus}
             serverStatus={serverStatus}
             updateCheck={updateCheck}
+            serverAccess={serverAccess}
             health={health}
             recentLogs={recentLogs}
             phase={phase}
@@ -590,6 +609,8 @@ function App() {
             onStartServer={handleStartServer}
             onStopServer={handleStopServer}
             onRestartBackend={() => connect({ restartBackend: true })}
+            onRotateServerApiKey={handleRotateServerApiKey}
+            onNotify={(text, tone) => setNotice(text, tone)}
             onPickDataDir={handlePickDataDir}
             onResetDataDir={handleResetDataDir}
           />

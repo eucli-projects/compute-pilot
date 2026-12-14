@@ -174,6 +174,10 @@ func (s *Server) dispatchWS(ctx context.Context, method string, params json.RawM
 			return nil, err
 		}
 		return sb.InstallPlugin(ctx, p.ID, p.IndexURL)
+	case "pilot.server.access":
+		return s.ServerAccess(), nil
+	case "pilot.server.access.rotate":
+		return s.RotateAPIKey()
 	default:
 		return nil, fmt.Errorf("unknown rpc method: %s", method)
 	}

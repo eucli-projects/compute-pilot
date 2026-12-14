@@ -114,6 +114,14 @@ export type InstancesResponse = {
   instances: InstanceSummary[]
 }
 
+export type ServerAccessInfo = {
+  server_url: string
+  listen_addr: string
+  api_key: string
+  api_key_set: boolean
+  config_file?: string
+}
+
 export type ServerPushEvent = {
   type: 'event'
   event: string

@@ -114,3 +114,70 @@ func TestCLIPluginsInstancesAndStartAgainstMockHost(t *testing.T) {
 		t.Fatalf("unexpected start output: %s", out.String())
 	}
 }
+
+func TestCLIPluginAPIGenericForwardingAndStdinBody(t *testing.T) {
+	var lastMethod, lastPath, lastQuery, lastKey, lastBody string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/plugins" {
+			_ = json.NewEncoder(w).Encode(protocol.PluginsResponse{
+				DefaultPlugin: "demo-plugin",
+				Plugins:       []protocol.PluginSummary{{ID: "demo-plugin", Name: "Demo"}},
+			})
+			return
+		}
+		lastMethod = r.Method
+		lastPath = r.URL.Path
+		lastQuery = r.URL.RawQuery
+		lastKey = r.Header.Get(protocol.HeaderAPIKey)
+		var buf bytes.Buffer
+		_, _ = buf.ReadFrom(r.Body)
+		lastBody = strings.TrimSpace(buf.String())
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"forwarded": true,
+			"method":    r.Method,
+			"path":      r.URL.Path,
+			"query":     r.URL.RawQuery,
+		})
+	}))
+	defer ts.Close()
+
+	tmp := t.TempDir()
+	var out, errBuf bytes.Buffer
+
+	// 1. Default plugin resolution + GET with query param
+	if code := run([]string{"--data-dir", tmp, "--server", ts.URL, "--api-key", "cp_test123", "plugin-api", "/items", "--query", "kind=all"}, strings.NewReader(""), &out, &errBuf); code != protocol.ExitOK {
+		t.Fatalf("plugin-api GET failed: %d %s", code, errBuf.String())
+	}
+	if lastMethod != http.MethodGet || lastPath != "/api/plugins/demo-plugin/items" || lastQuery != "kind=all" || lastKey != "cp_test123" {
+		t.Fatalf("unexpected GET forward: method=%s path=%s query=%s key=%s", lastMethod, lastPath, lastQuery, lastKey)
+	}
+
+	// 2. Alias 'api' + stdin body auto-defaults method to POST
+	out.Reset()
+	errBuf.Reset()
+	payload := `{"name":"bundle-a","models":["a.safetensors"]}`
+	if code := run([]string{"--data-dir", tmp, "--server", ts.URL, "--api-key", "cp_test123", "api", "--plugin", "custom-p", "--body-file", "-", "/bundles"}, strings.NewReader(payload), &out, &errBuf); code != protocol.ExitOK {
+		t.Fatalf("api stdin POST failed: %d %s", code, errBuf.String())
+	}
+	if lastMethod != http.MethodPost || lastPath != "/api/plugins/custom-p/bundles" || lastBody != payload {
+		t.Fatalf("unexpected POST forward: method=%s path=%s body=%s", lastMethod, lastPath, lastBody)
+	}
+
+	// 3. DELETE with explicit method and query
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"--data-dir", tmp, "--server", ts.URL, "plugin-api", "--plugin", "custom-p", "-X", "DELETE", "--query", "id=42", "/bundles"}, strings.NewReader(""), &out, &errBuf); code != protocol.ExitOK {
+		t.Fatalf("plugin-api DELETE failed: %d %s", code, errBuf.String())
+	}
+	if lastMethod != http.MethodDelete || lastPath != "/api/plugins/custom-p/bundles" || lastQuery != "id=42" {
+		t.Fatalf("unexpected DELETE forward: method=%s path=%s query=%s", lastMethod, lastPath, lastQuery)
+	}
+
+	// 4. Traversal path must be rejected
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"--data-dir", tmp, "--server", ts.URL, "plugin-api", "/../secret"}, strings.NewReader(""), &out, &errBuf); code != protocol.ExitUsage {
+		t.Fatalf("expected ExitUsage for traversal path, got %d", code)
+	}
+}

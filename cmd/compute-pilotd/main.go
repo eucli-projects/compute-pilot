@@ -30,11 +30,12 @@ func buildRegistry() (*plugin.Registry, error) {
 
 func main() {
 	var (
-		dataDir    = flag.String("data-dir", "", "Override portable data directory (default: <exeDir>/data or COMPUTE_PILOT_DATA_DIR)")
-		configPath = flag.String("config", "", "Explicit server config file path")
-		listenAddr = flag.String("listen", "", "Override listen address (e.g. 127.0.0.1:8189)")
-		initConfig = flag.Bool("init-config", false, "Write default server config file and exit")
-		showVer    = flag.Bool("version", false, "Print version and exit")
+		dataDir      = flag.String("data-dir", "", "Override portable data directory (default: <exeDir>/data or COMPUTE_PILOT_DATA_DIR)")
+		configPath   = flag.String("config", "", "Explicit server config file path")
+		listenAddr   = flag.String("listen", "", "Override listen address (e.g. 127.0.0.1:8189)")
+		initConfig   = flag.Bool("init-config", false, "Write default server config file and exit")
+		rotateAPIKey = flag.Bool("rotate-api-key", false, "Generate and persist a new long-lived server API key and exit")
+		showVer      = flag.Bool("version", false, "Print version and exit")
 	)
 	flag.Parse()
 
@@ -66,10 +67,29 @@ func main() {
 			fmt.Printf("Config already exists at %s\n", cfgFile)
 			return
 		}
-		if err := config.SaveServerConfig(cfgFile, config.DefaultServerConfig()); err != nil {
+		defCfg := config.DefaultServerConfig()
+		defCfg.APIKey = config.GenerateAPIKey()
+		if err := config.SaveServerConfig(cfgFile, defCfg); err != nil {
 			log.Fatalf("[compute-pilotd] write default config failed: %v", err)
 		}
 		fmt.Printf("Default server config written to %s\n", cfgFile)
+		return
+	}
+
+	if *rotateAPIKey {
+		cfg, err := config.LoadServerConfig(cfgFile)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				cfg = config.DefaultServerConfig()
+			} else {
+				log.Fatalf("[compute-pilotd] load config failed: %v", err)
+			}
+		}
+		cfg.APIKey = config.GenerateAPIKey()
+		if err := config.SaveServerConfig(cfgFile, cfg); err != nil {
+			log.Fatalf("[compute-pilotd] save rotated api key failed: %v", err)
+		}
+		fmt.Printf("Rotated API key saved to %s\nServer: http://%s\nAPI Key: %s\n", cfgFile, cfg.ListenAddr, cfg.APIKey)
 		return
 	}
 
@@ -77,15 +97,21 @@ func main() {
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) && managedMode {
 			cfg = config.DefaultServerConfig()
+			cfg.APIKey = config.GenerateAPIKey()
 			if saveErr := config.SaveServerConfig(cfgFile, cfg); saveErr != nil {
 				log.Fatalf("[compute-pilotd] auto-init config failed: %v", saveErr)
 			}
-			log.Printf("[compute-pilotd] initialized default config at %s", cfgFile)
+			log.Printf("[compute-pilotd] initialized default config with long-lived API key at %s", cfgFile)
 		} else if errors.Is(err, os.ErrNotExist) {
 			log.Fatalf("[compute-pilotd] config not found at %s (run with --init-config to create one)", cfgFile)
 		} else {
 			log.Fatalf("[compute-pilotd] load config failed: %v", err)
 		}
+	}
+	if generated, gErr := config.EnsureAPIKey(cfgFile, &cfg); gErr != nil {
+		log.Printf("[compute-pilotd] warning: persist auto-generated api key failed: %v", gErr)
+	} else if generated {
+		log.Printf("[compute-pilotd] generated persistent server API key in %s", cfgFile)
 	}
 	if *listenAddr != "" {
 		cfg.ListenAddr = *listenAddr
@@ -104,6 +130,22 @@ func main() {
 		log.Fatalf("[compute-pilotd] init microkernel host failed: %v", err)
 	}
 	srv := core.NewServerWithSession(host, cfg.APIKey, sessionToken)
+	srv.ConfigureAccess(cfg.ListenAddr, cfgFile, func(newKey string) error {
+		latest, loadErr := config.LoadServerConfig(cfgFile)
+		if loadErr != nil {
+			if errors.Is(loadErr, os.ErrNotExist) {
+				latest = cfg
+			} else {
+				return loadErr
+			}
+		}
+		latest.APIKey = newKey
+		if err := config.SaveServerConfig(cfgFile, latest); err != nil {
+			return err
+		}
+		cfg.APIKey = newKey
+		return nil
+	})
 
 	ln, err := net.Listen("tcp", cfg.ListenAddr)
 	if err != nil && managedMode {
@@ -112,6 +154,8 @@ func main() {
 	if err != nil {
 		log.Fatalf("[compute-pilotd] listen %s failed: %v", cfg.ListenAddr, err)
 	}
+	boundAddr := ln.Addr().(*net.TCPAddr)
+	srv.SetBoundURL(fmt.Sprintf("http://127.0.0.1:%d", boundAddr.Port))
 
 	httpSrv := &http.Server{
 		Handler:           srv,

@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -38,6 +40,27 @@ type CLIConfig struct {
 }
 
 const DefaultPluginIndexURL = "https://raw.githubusercontent.com/noelle-silva/compute-pilot-plugins/main/catalog.json"
+
+// GenerateAPIKey creates a cryptographically random long-lived server API key for direct CLI access.
+func GenerateAPIKey() string {
+	buf := make([]byte, 24)
+	_, _ = rand.Read(buf)
+	return "cp_" + hex.EncodeToString(buf)
+}
+
+// EnsureAPIKey ensures cfg.APIKey is populated with a strong random key and persists it atomically.
+func EnsureAPIKey(path string, cfg *ServerConfig) (bool, error) {
+	if strings.TrimSpace(cfg.APIKey) != "" {
+		return false, nil
+	}
+	cfg.APIKey = GenerateAPIKey()
+	if strings.TrimSpace(path) != "" {
+		if err := SaveServerConfig(path, *cfg); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
 
 func DefaultServerConfig() ServerConfig {
 	return ServerConfig{

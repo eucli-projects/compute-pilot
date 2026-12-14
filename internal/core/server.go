@@ -10,7 +10,9 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 
+	"compute-pilot/internal/config"
 	"compute-pilot/internal/protocol"
 	"compute-pilot/internal/store"
 )
@@ -38,10 +40,23 @@ type StoreBackend interface {
 	InstallPlugin(ctx context.Context, pluginID, overrideURL string) (protocol.PluginsResponse, error)
 }
 
+type ServerAccessInfo struct {
+	ServerURL  string `json:"server_url"`
+	ListenAddr string `json:"listen_addr"`
+	APIKey     string `json:"api_key"`
+	APIKeySet  bool   `json:"api_key_set"`
+	ConfigFile string `json:"config_file,omitempty"`
+}
+
 type Server struct {
 	backend      Backend
+	keyMu        sync.RWMutex
 	apiKey       string
 	sessionToken string
+	listenAddr   string
+	boundURL     string
+	configFile   string
+	onRotateKey  func(newKey string) error
 	mux          *http.ServeMux
 }
 
@@ -54,10 +69,68 @@ func NewServerWithSession(backend Backend, apiKey, sessionToken string) *Server 
 		backend:      backend,
 		apiKey:       strings.TrimSpace(apiKey),
 		sessionToken: strings.TrimSpace(sessionToken),
+		listenAddr:   protocol.DefaultListenAddr,
+		boundURL:     "http://" + protocol.DefaultListenAddr,
 		mux:          http.NewServeMux(),
 	}
 	s.routes()
 	return s
+}
+
+func (s *Server) ConfigureAccess(listenAddr, configFile string, onRotate func(newKey string) error) {
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
+	if strings.TrimSpace(listenAddr) != "" {
+		s.listenAddr = strings.TrimSpace(listenAddr)
+		if s.boundURL == "" || s.boundURL == "http://"+protocol.DefaultListenAddr {
+			s.boundURL = "http://" + s.listenAddr
+		}
+	}
+	s.configFile = strings.TrimSpace(configFile)
+	s.onRotateKey = onRotate
+}
+
+func (s *Server) SetBoundURL(u string) {
+	s.keyMu.Lock()
+	defer s.keyMu.Unlock()
+	if trimmed := strings.TrimRight(strings.TrimSpace(u), "/"); trimmed != "" {
+		s.boundURL = trimmed
+	}
+}
+
+func (s *Server) ServerAccess() ServerAccessInfo {
+	s.keyMu.RLock()
+	defer s.keyMu.RUnlock()
+	return ServerAccessInfo{
+		ServerURL:  s.boundURL,
+		ListenAddr: s.listenAddr,
+		APIKey:     s.apiKey,
+		APIKeySet:  s.apiKey != "",
+		ConfigFile: s.configFile,
+	}
+}
+
+func (s *Server) RotateAPIKey() (ServerAccessInfo, error) {
+	newKey := config.GenerateAPIKey()
+	s.keyMu.Lock()
+	rotateFn := s.onRotateKey
+	s.keyMu.Unlock()
+	if rotateFn != nil {
+		if err := rotateFn(newKey); err != nil {
+			return ServerAccessInfo{}, err
+		}
+	}
+	s.keyMu.Lock()
+	s.apiKey = newKey
+	info := ServerAccessInfo{
+		ServerURL:  s.boundURL,
+		ListenAddr: s.listenAddr,
+		APIKey:     s.apiKey,
+		APIKeySet:  s.apiKey != "",
+		ConfigFile: s.configFile,
+	}
+	s.keyMu.Unlock()
+	return info, nil
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -99,10 +172,17 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/outputs/", s.withAuth(s.handleOutputDownload))
 	s.mux.HandleFunc("/api/store/catalog", s.withAuth(s.handleStoreCatalog))
 	s.mux.HandleFunc("/api/store/install", s.withAuth(s.handleStoreInstall))
+	s.mux.HandleFunc("/api/server/access", s.withAuth(s.handleServerAccess))
+	s.mux.HandleFunc("/api/server/access/rotate", s.withAuth(s.handleServerAccessRotate))
 }
 
 func (s *Server) isAuthorized(r *http.Request) bool {
-	if s.apiKey == "" && s.sessionToken == "" {
+	s.keyMu.RLock()
+	apiKey := s.apiKey
+	sessionToken := s.sessionToken
+	s.keyMu.RUnlock()
+
+	if apiKey == "" && sessionToken == "" {
 		return true
 	}
 	candidates := []string{
@@ -116,10 +196,10 @@ func (s *Server) isAuthorized(r *http.Request) bool {
 		if got == "" {
 			continue
 		}
-		if s.apiKey != "" && subtle.ConstantTimeCompare([]byte(got), []byte(s.apiKey)) == 1 {
+		if apiKey != "" && subtle.ConstantTimeCompare([]byte(got), []byte(apiKey)) == 1 {
 			return true
 		}
-		if s.sessionToken != "" && subtle.ConstantTimeCompare([]byte(got), []byte(s.sessionToken)) == 1 {
+		if sessionToken != "" && subtle.ConstantTimeCompare([]byte(got), []byte(sessionToken)) == 1 {
 			return true
 		}
 	}
@@ -386,6 +466,27 @@ func (s *Server) handleStoreInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, plugins)
+}
+
+func (s *Server) handleServerAccess(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "use GET")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.ServerAccess())
+}
+
+func (s *Server) handleServerAccessRotate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "use POST")
+		return
+	}
+	info, err := s.RotateAPIKey()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "ROTATE_KEY_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

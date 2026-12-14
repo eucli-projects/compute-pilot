@@ -529,7 +529,7 @@ dependencies = [
 
 [[package]]
 name = "compute-pilot-desktop"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "getrandom 0.3.4",
  "open",
