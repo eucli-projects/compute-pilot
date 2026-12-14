@@ -19,14 +19,12 @@ type HomeTab = 'installed' | 'store'
 type HomePageProps = {
   phase: BackendPhase
   busy: boolean
-  error: string | null
   dataStatus: DataDirStatus | null
   serverStatus: ManagedServerStatus | null
   plugins: PluginsResponse | null
   instancesState: InstancesResponse | null
   storeCatalog: StoreCatalogResponse | null
   storeLoading: boolean
-  storeError: string | null
   installingPluginId: string | null
   onOpenPlugin: (plugin: PluginSummary) => void
   onOpenExternal: (url: string) => void
@@ -249,14 +247,12 @@ export function HomePage(props: HomePageProps) {
   const {
     phase,
     busy,
-    error,
     dataStatus,
     serverStatus,
     plugins,
     instancesState,
     storeCatalog,
     storeLoading,
-    storeError,
     installingPluginId,
     onOpenPlugin,
     onOpenExternal,
@@ -293,8 +289,6 @@ export function HomePage(props: HomePageProps) {
     return (
       <section className="pilot-home-page" aria-label="首次初始化向导">
         <div className="pilot-shell-container">
-          {error ? <div className="reference-error-card" role="alert">{error}</div> : null}
-
           <article className="pilot-onboarding-card">
             <span className="pilot-onboarding-kicker">全新空白安装 · 第 1 步 / 共 2 步</span>
             <h1>安装 Compute Pilot 服务端</h1>
@@ -403,8 +397,6 @@ export function HomePage(props: HomePageProps) {
           ) : null}
         </div>
 
-        {error ? <div className="reference-error-card" role="alert">{error}</div> : null}
-
         {homeTab === 'installed' ? (
           <>
             <section className="pilot-section">
@@ -477,8 +469,6 @@ export function HomePage(props: HomePageProps) {
                   : '由 compute-pilotd 直读静态索引，校验字节数与 SHA-256 后自动热加载'}
               </span>
             </div>
-
-            {storeError ? <div className="reference-error-card" role="alert">{storeError}</div> : null}
 
             {phase !== 'ready' ? (
               <div className="pilot-empty-surface">请先启动 compute-pilotd 服务端，再浏览或安装场景插件。</div>
