@@ -1,4 +1,42 @@
 {
-  "generatedAt": "2026-12-14T10:00:00Z",
-  "releases": []
+  "generatedAt": "2026-12-14T10:18:57.3627385Z",
+  "releases": [
+    {
+      "assets": [
+        {
+          "downloadUrl": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.0/compute-pilotd-windows-x86_64.exe",
+          "name": "compute-pilotd-windows-x86_64.exe",
+          "sha256": "cd58eacbbdec27e80c3c6e0b573c8557dd1769150ca55c8741e3cc4dcb1a669f",
+          "sizeBytes": 8271872
+        },
+        {
+          "downloadUrl": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.0/compute-pilot-windows-x86_64.exe",
+          "name": "compute-pilot-windows-x86_64.exe",
+          "sha256": "9742ee3747399efeeecbb965abe0612377793d9c81c3680931a92e21b977b215",
+          "sizeBytes": 6971904
+        },
+        {
+          "downloadUrl": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.0/SHA256SUMS.txt",
+          "name": "SHA256SUMS.txt",
+          "sha256": "a05e643bc39745edcafc3ae1c1930038bb11933db4e7ae9834cc4cdf9f730da3",
+          "sizeBytes": 199
+        }
+      ],
+      "description": "Compute Pilot 领域无关微内核服务端（compute-pilotd）与独立薄客户端命令行（compute-pilot）",
+      "id": "compute-pilotd",
+      "name": "Compute Pilot Server",
+      "platforms": {
+        "windows-x86_64": {
+          "fileName": "compute-pilotd-windows-x86_64.exe",
+          "sha256": "cd58eacbbdec27e80c3c6e0b573c8557dd1769150ca55c8741e3cc4dcb1a669f",
+          "sizeBytes": 8271872,
+          "url": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.0/compute-pilotd-windows-x86_64.exe"
+        }
+      },
+      "releaseUrl": "https://github.com/noelle-silva/compute-pilot/releases/tag/compute-pilotd-v0.4.0",
+      "tag": "compute-pilotd-v0.4.0",
+      "updatedAt": "2026-12-14T10:18:57.3627385Z",
+      "version": "0.4.0"
+    }
+  ]
 }
