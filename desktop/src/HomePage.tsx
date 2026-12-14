@@ -20,7 +20,6 @@ type HomePageProps = {
   phase: BackendPhase
   busy: boolean
   error: string | null
-  notice: string | null
   dataStatus: DataDirStatus | null
   serverStatus: ManagedServerStatus | null
   plugins: PluginsResponse | null
@@ -251,7 +250,6 @@ export function HomePage(props: HomePageProps) {
     phase,
     busy,
     error,
-    notice,
     dataStatus,
     serverStatus,
     plugins,
@@ -295,7 +293,6 @@ export function HomePage(props: HomePageProps) {
     return (
       <section className="pilot-home-page" aria-label="首次初始化向导">
         <div className="pilot-shell-container">
-          {notice ? <div className="pilot-notice-card" role="status">{notice}</div> : null}
           {error ? <div className="reference-error-card" role="alert">{error}</div> : null}
 
           <article className="pilot-onboarding-card">
@@ -406,7 +403,6 @@ export function HomePage(props: HomePageProps) {
           ) : null}
         </div>
 
-        {notice ? <div className="pilot-notice-card" role="status">{notice}</div> : null}
         {error ? <div className="reference-error-card" role="alert">{error}</div> : null}
 
         {homeTab === 'installed' ? (

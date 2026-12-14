@@ -45,6 +45,11 @@ function errorMessage(error: unknown, fallback: string): string {
   return String((error as { message?: string })?.message || error || fallback)
 }
 
+type ToastNotice = {
+  id: number
+  text: string
+}
+
 function App() {
   const [page, setPage] = React.useState<AppPage>({ view: 'home' })
   const [pluginReloadNonce, setPluginReloadNonce] = React.useState(0)
@@ -66,8 +71,18 @@ function App() {
   const [phase, setPhase] = React.useState<BackendPhase>('starting')
   const [busy, setBusy] = React.useState(false)
   const [error, setError] = React.useState<string | null>(null)
-  const [notice, setNotice] = React.useState<string | null>(null)
+  const [toast, setToast] = React.useState<ToastNotice | null>(null)
+  const toastSeqRef = React.useRef(0)
   const readyRef = React.useRef(false)
+
+  const setNotice = React.useCallback((text: string | null) => {
+    if (!text) {
+      setToast(null)
+      return
+    }
+    toastSeqRef.current += 1
+    setToast({ id: toastSeqRef.current, text })
+  }, [])
 
   const markAppReady = React.useCallback(() => {
     if (readyRef.current) return
@@ -271,7 +286,7 @@ function App() {
     } finally {
       setBusy(false)
     }
-  }, [connect, syncServerStatus])
+  }, [connect, setNotice, syncServerStatus])
 
   const handleStopServer = React.useCallback(async () => {
     setBusy(true)
@@ -290,7 +305,7 @@ function App() {
     } finally {
       setBusy(false)
     }
-  }, [client, syncServerStatus])
+  }, [client, setNotice, syncServerStatus])
 
   const handleCheckUpdate = React.useCallback(async () => {
     setBusy(true)
@@ -312,7 +327,7 @@ function App() {
     } finally {
       setBusy(false)
     }
-  }, [refreshHostState])
+  }, [refreshHostState, setNotice])
 
   const handleDownloadUpdate = React.useCallback(async () => {
     setBusy(true)
@@ -331,7 +346,7 @@ function App() {
     } finally {
       setBusy(false)
     }
-  }, [client, connect, refreshHostState, syncServerStatus])
+  }, [client, connect, refreshHostState, setNotice, syncServerStatus])
 
   const handleClearManagedBinary = React.useCallback(async () => {
     setBusy(true)
@@ -353,7 +368,7 @@ function App() {
     } finally {
       setBusy(false)
     }
-  }, [client, refreshHostState, syncServerStatus])
+  }, [client, refreshHostState, setNotice, syncServerStatus])
 
   const handlePickDataDir = React.useCallback(async () => {
     if (!isTauriRuntime()) return
@@ -385,7 +400,7 @@ function App() {
     } finally {
       setBusy(false)
     }
-  }, [client, connect, refreshHostState])
+  }, [client, connect, refreshHostState, setNotice])
 
   const handleResetDataDir = React.useCallback(async () => {
     setBusy(true)
@@ -413,7 +428,7 @@ function App() {
     } finally {
       setBusy(false)
     }
-  }, [client, connect, refreshHostState])
+  }, [client, connect, refreshHostState, setNotice])
 
   const requestStoreCatalog = React.useCallback(async (activeClient: DirectClient): Promise<StoreCatalogResponse> => {
     try {
@@ -484,7 +499,7 @@ function App() {
     } finally {
       setInstallingPluginId(null)
     }
-  }, [client, requestStoreCatalog, requestStoreInstall])
+  }, [client, requestStoreCatalog, requestStoreInstall, setNotice])
 
   const handleRefresh = React.useCallback(async () => {
     if (!client) {
@@ -539,7 +554,6 @@ function App() {
             phase={phase}
             busy={busy}
             error={error}
-            notice={notice}
             dataStatus={dataStatus}
             serverStatus={serverStatus}
             plugins={plugins}
@@ -582,7 +596,6 @@ function App() {
             phase={phase}
             busy={busy}
             error={error}
-            notice={notice}
             onCheckUpdate={handleCheckUpdate}
             onDownloadUpdate={handleDownloadUpdate}
             onClearManagedBinary={handleClearManagedBinary}
@@ -594,6 +607,29 @@ function App() {
           />
         )}
       </div>
+
+      {toast ? (
+        <div
+          key={toast.id}
+          className="pilot-toast"
+          role="status"
+          aria-live="polite"
+          onAnimationEnd={event => {
+            if (event.animationName === 'pilot-toast-life') setToast(null)
+          }}
+        >
+          <span className="pilot-toast-dot" aria-hidden="true" />
+          <span className="pilot-toast-text">{toast.text}</span>
+          <button
+            type="button"
+            className="pilot-toast-close"
+            aria-label="关闭提示"
+            onClick={() => setToast(null)}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
     </main>
   )
 }

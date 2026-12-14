@@ -1,7 +1,7 @@
 {
   "name": "@fast-window/app-compute-pilot-desktop",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.5.1",
   "packageManager": "pnpm@11.22.0",
   "type": "module",
   "scripts": {
