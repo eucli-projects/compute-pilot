@@ -92,6 +92,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return cmdStop(client, subArgs, opts, stdout, stderr)
 	case "action":
 		return cmdAction(client, subArgs, stdin, opts, stdout, stderr)
+	case "plugin-api", "api":
+		return cmdPluginAPI(client, subArgs, stdin, opts, stdout, stderr)
 	case "usage":
 		return cmdSimpleAction(client, "usage", subArgs, opts, stdout, stderr)
 	case "rescue":
@@ -150,6 +152,7 @@ Commands:
   start                Start an instance on a scenario plugin
   stop                 Stop a running instance (or all instances)
   action               Invoke any plugin action (action <name> [--plugin ...] [--params-json|--params-file])
+  plugin-api (api)     Forward a generic HTTP/JSON request to any plugin's private route (/api/plugins/<id>/<path>)
   gen                  Shortcut for plugin action 'generate'
   run-workflow         Shortcut for plugin action 'run-workflow'
   usage                Shortcut for plugin action 'usage'
@@ -157,14 +160,15 @@ Commands:
   drive-scan           Shortcut for plugin action 'drive-scan'
   build-assets         Shortcut for plugin action 'build-assets'
   config               Manage local CLI connection settings (show | set | reset)
-  guide [topic]        Read multi-topic guide (list | architecture | plugins)
+  guide [topic]        Read multi-topic guide (list | architecture | plugins | cli)
   version              Print CLI version`)
 }
 
 func cmdGuide(args []string, stdout, stderr io.Writer) int {
 	topics := map[string]string{
-		"architecture": "Microkernel Host + Single Vertical Plugin Model:\n- compute-pilotd is a domain-blind plugin host providing isolated plugin data dirs, unified loopback auth, static UI hosting, WebSocket broadcast, and instance aggregation.\n- compute-pilot is a stateless thin CLI that never embeds or auto-spawns the daemon.",
-		"plugins":      "Autonomous Scenario Plugins:\n- Every plugin is a self-contained vertical slice (e.g. comfyui-colab) owning its own compute, transport, persistence, watchdog/rescue, private data, API routes, and self-hosted Web UI.",
+		"architecture": "Microkernel Host + Single Vertical Plugin Model:\n- compute-pilotd is a domain-blind plugin host providing isolated plugin data dirs, unified loopback auth (long-lived API key), static UI hosting, WebSocket broadcast, and instance aggregation.\n- compute-pilot is a stateless thin CLI that connects directly to compute-pilotd over HTTP+JSON and never embeds or auto-spawns the daemon.",
+		"plugins":      "Autonomous Scenario Plugins:\n- Every plugin is a self-contained vertical slice owning its own compute, transport, persistence, private data, HTTP routes (/api/plugins/<id>/*), and self-hosted Web UI.\n- Use `compute-pilot plugin-api` (alias `api`) to invoke any plugin's private HTTP/JSON routes generically without coupling domain logic into the CLI.",
+		"cli":          "Direct Server Connection & Generic Plugin API:\n1. Configure direct connection to compute-pilotd once:\n   compute-pilot config set --server http://127.0.0.1:8189 --api-key <SERVER_API_KEY>\n2. Verify connectivity:\n   compute-pilot ping\n3. Call any plugin private route generically (domain-blind forwarding):\n   compute-pilot plugin-api [--plugin <id>] [--method GET|POST|PUT|DELETE] [--query k=v] [--body-json <json>|--body-file <path|->] <path>",
 	}
 	topic := "list"
 	if len(args) > 0 {
@@ -174,6 +178,7 @@ func cmdGuide(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "Available guide topics:")
 		fmt.Fprintln(stdout, "  architecture  Microkernel host & thin CLI split")
 		fmt.Fprintln(stdout, "  plugins       Single vertical scenario plugin contract")
+		fmt.Fprintln(stdout, "  cli           Direct server auth & generic plugin-api forwarding")
 		return protocol.ExitOK
 	}
 	body, ok := topics[topic]
@@ -433,6 +438,217 @@ func cmdSimpleAction(c *apiClient, actionName string, args []string, opts global
 		return protocol.ExitUsage
 	}
 	return invokeAction(c, actionName, protocol.ActionRequest{PluginID: *pluginID}, opts, stdout, stderr)
+}
+
+type multiStringFlag []string
+
+func (m *multiStringFlag) String() string { return strings.Join(*m, ",") }
+func (m *multiStringFlag) Set(v string) error {
+	*m = append(*m, v)
+	return nil
+}
+
+// reorderFlagsFirst allows positional args (like <path>) to appear before or after flags.
+func reorderFlagsFirst(args []string, valueFlags map[string]bool) []string {
+	var flagsOut, posOut []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			posOut = append(posOut, args[i+1:]...)
+			break
+		}
+		if strings.HasPrefix(a, "-") && a != "-" {
+			flagsOut = append(flagsOut, a)
+			name := strings.TrimLeft(a, "-")
+			if !strings.Contains(name, "=") && valueFlags[name] && i+1 < len(args) {
+				i++
+				flagsOut = append(flagsOut, args[i])
+			}
+		} else {
+			posOut = append(posOut, a)
+		}
+	}
+	return append(flagsOut, posOut...)
+}
+
+func (c *apiClient) doRaw(useLong bool, method, p string, rawBody []byte) (int, []byte, error) {
+	var bodyReader io.Reader
+	if len(rawBody) > 0 {
+		bodyReader = bytes.NewReader(rawBody)
+	}
+	req, err := http.NewRequest(method, c.baseURL+p, bodyReader)
+	if err != nil {
+		return protocol.ExitRuntime, nil, err
+	}
+	if len(rawBody) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.apiKey != "" {
+		req.Header.Set(protocol.HeaderAPIKey, c.apiKey)
+	}
+	httpCli := c.short
+	if useLong {
+		httpCli = c.long
+	}
+	resp, err := httpCli.Do(req)
+	if err != nil {
+		return protocol.ExitUnavailable, nil, fmt.Errorf("control daemon unreachable at %s (start compute-pilotd explicitly): %w", c.baseURL, err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return protocol.ExitRuntime, nil, err
+	}
+	if resp.StatusCode >= 400 {
+		var errResp protocol.ErrorResponse
+		if json.Unmarshal(raw, &errResp) == nil && errResp.Message != "" {
+			codeStr := errResp.Code
+			if codeStr == "" {
+				codeStr = fmt.Sprintf("HTTP_%d", resp.StatusCode)
+			}
+			return protocol.ExitRuntime, raw, fmt.Errorf("[%s] %s", codeStr, errResp.Message)
+		}
+		var msgOnly struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(raw, &msgOnly) == nil && msgOnly.Message != "" {
+			return protocol.ExitRuntime, raw, fmt.Errorf("HTTP %d: %s", resp.StatusCode, msgOnly.Message)
+		}
+		return protocol.ExitRuntime, raw, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	return protocol.ExitOK, raw, nil
+}
+
+func resolveTargetPlugin(c *apiClient, explicit string) (string, int, error) {
+	if id := strings.TrimSpace(explicit); id != "" {
+		return id, protocol.ExitOK, nil
+	}
+	var resp protocol.PluginsResponse
+	code, err := c.doJSON(false, http.MethodGet, "/api/plugins", nil, &resp)
+	if err != nil {
+		return "", code, err
+	}
+	if def := strings.TrimSpace(resp.DefaultPlugin); def != "" {
+		return def, protocol.ExitOK, nil
+	}
+	if len(resp.Plugins) == 1 {
+		return resp.Plugins[0].ID, protocol.ExitOK, nil
+	}
+	return "", protocol.ExitUsage, fmt.Errorf("specify --plugin <id> (installed: %d)", len(resp.Plugins))
+}
+
+func cmdPluginAPI(c *apiClient, args []string, stdin io.Reader, opts globalOpts, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("plugin-api", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var pluginID, method, routePath, bodyJSON, bodyFile string
+	var queries multiStringFlag
+	var longTimeout bool
+	fs.StringVar(&pluginID, "plugin", "", "Target plugin ID (defaults to server default_plugin)")
+	fs.StringVar(&method, "method", "", "HTTP method (GET, POST, PUT, PATCH, DELETE; defaults to GET, or POST when body is given)")
+	fs.StringVar(&method, "X", "", "Alias for --method")
+	fs.StringVar(&routePath, "path", "", "Plugin route subpath (e.g. /models, /prefs)")
+	fs.StringVar(&bodyJSON, "body-json", "", "Inline JSON request body")
+	fs.StringVar(&bodyFile, "body-file", "", "Read JSON request body from file or '-' (stdin)")
+	fs.Var(&queries, "query", "Query parameter key=value (repeatable)")
+	fs.BoolVar(&longTimeout, "long", false, "Use extended timeout for long-running plugin routes")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: compute-pilot plugin-api [--plugin <id>] [--method GET|POST|PUT|PATCH|DELETE] [--query k=v] [--body-json <json>|--body-file <path|->] <path>")
+	}
+
+	reordered := reorderFlagsFirst(args, map[string]bool{
+		"plugin": true, "method": true, "X": true, "path": true, "body-json": true, "body-file": true, "query": true,
+	})
+	if err := fs.Parse(reordered); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return protocol.ExitOK
+		}
+		return protocol.ExitUsage
+	}
+	if strings.TrimSpace(routePath) == "" && fs.NArg() > 0 {
+		routePath = strings.TrimSpace(fs.Arg(0))
+	}
+	if routePath == "" {
+		return emitError(stderr, opts.JSONOut, protocol.ExitUsage, "MISSING_PATH", "usage: compute-pilot plugin-api [--plugin <id>] [--method ...] [--body-json|--body-file] <path>")
+	}
+	if strings.Contains(routePath, "..") {
+		return emitError(stderr, opts.JSONOut, protocol.ExitUsage, "INVALID_PATH", "plugin route path must not contain '..'")
+	}
+
+	if bodyFile != "" {
+		raw, err := readTextArg(bodyFile, stdin)
+		if err != nil {
+			return emitError(stderr, opts.JSONOut, protocol.ExitUsage, "READ_BODY_FAILED", err.Error())
+		}
+		bodyJSON = raw
+	}
+	var rawBody []byte
+	if strings.TrimSpace(bodyJSON) != "" {
+		if !json.Valid([]byte(bodyJSON)) {
+			return emitError(stderr, opts.JSONOut, protocol.ExitUsage, "INVALID_JSON", "request body must be valid JSON")
+		}
+		rawBody = []byte(strings.TrimSpace(bodyJSON))
+	}
+
+	httpMethod := strings.ToUpper(strings.TrimSpace(method))
+	if httpMethod == "" {
+		if len(rawBody) > 0 {
+			httpMethod = http.MethodPost
+		} else {
+			httpMethod = http.MethodGet
+		}
+	}
+	switch httpMethod {
+	case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+	default:
+		return emitError(stderr, opts.JSONOut, protocol.ExitUsage, "INVALID_METHOD", fmt.Sprintf("unsupported HTTP method %q", httpMethod))
+	}
+
+	targetPlugin, pCode, err := resolveTargetPlugin(c, pluginID)
+	if err != nil {
+		return emitError(stderr, opts.JSONOut, pCode, "PLUGIN_RESOLVE_FAILED", err.Error())
+	}
+
+	if !strings.HasPrefix(routePath, "/") {
+		routePath = "/" + routePath
+	}
+	parsedRoute, err := url.Parse(routePath)
+	if err != nil || parsedRoute.IsAbs() {
+		return emitError(stderr, opts.JSONOut, protocol.ExitUsage, "INVALID_PATH", "path must be a relative plugin route like /models")
+	}
+	q := parsedRoute.Query()
+	for _, kv := range queries {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || strings.TrimSpace(k) == "" {
+			return emitError(stderr, opts.JSONOut, protocol.ExitUsage, "INVALID_QUERY", fmt.Sprintf("invalid --query %q (expected key=value)", kv))
+		}
+		q.Add(strings.TrimSpace(k), v)
+	}
+	fullPath := "/api/plugins/" + url.PathEscape(targetPlugin) + parsedRoute.Path
+	if encodedQ := q.Encode(); encodedQ != "" {
+		fullPath += "?" + encodedQ
+	}
+
+	code, rawResp, err := c.doRaw(longTimeout, httpMethod, fullPath, rawBody)
+	if err != nil {
+		return emitError(stderr, opts.JSONOut, code, "PLUGIN_API_ERROR", err.Error())
+	}
+
+	trimmed := bytes.TrimSpace(rawResp)
+	if len(trimmed) == 0 {
+		return emitResult(stdout, opts.JSONOut, map[string]any{"ok": true}, "OK")
+	}
+	var parsed any
+	if json.Unmarshal(trimmed, &parsed) == nil {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(parsed)
+		return protocol.ExitOK
+	}
+	if opts.JSONOut {
+		return emitResult(stdout, true, map[string]any{"body": string(trimmed)}, "")
+	}
+	fmt.Fprintln(stdout, string(trimmed))
+	return protocol.ExitOK
 }
 
 func cmdAction(c *apiClient, args []string, stdin io.Reader, opts globalOpts, stdout, stderr io.Writer) int {

@@ -5,6 +5,7 @@ import type {
   DataDirStatus,
   FwLaunchInfo,
   ManagedServerStatus,
+  ServerAccessInfo,
   ServerUpdateCheckResult,
 } from './types'
 
@@ -27,6 +28,7 @@ type SettingsPageProps = {
   dataStatus: DataDirStatus | null
   serverStatus: ManagedServerStatus | null
   updateCheck: ServerUpdateCheckResult | null
+  serverAccess: ServerAccessInfo | null
   health: Record<string, unknown> | null
   recentLogs: string[]
   phase: BackendPhase
@@ -37,8 +39,17 @@ type SettingsPageProps = {
   onStartServer: () => Promise<void> | void
   onStopServer: () => Promise<void> | void
   onRestartBackend: () => Promise<void> | void
+  onRotateServerApiKey: () => Promise<void> | void
+  onNotify: (text: string, tone?: 'success' | 'error') => void
   onPickDataDir: () => Promise<void> | void
   onResetDataDir: () => Promise<void> | void
+}
+
+function maskSecret(secret: string): string {
+  const s = secret.trim()
+  if (!s) return '未生成'
+  if (s.length <= 10) return '••••'
+  return `${s.slice(0, 6)}••••••••${s.slice(-4)}`
 }
 
 function FieldValue({ label, value }: { label: string; value: React.ReactNode }) {
@@ -65,6 +76,7 @@ export function SettingsPage(props: SettingsPageProps) {
     dataStatus,
     serverStatus,
     updateCheck,
+    serverAccess,
     health,
     recentLogs,
     phase,
@@ -75,11 +87,23 @@ export function SettingsPage(props: SettingsPageProps) {
     onStartServer,
     onStopServer,
     onRestartBackend,
+    onRotateServerApiKey,
+    onNotify,
     onPickDataDir,
     onResetDataDir,
   } = props
 
   const [activeTab, setActiveTab] = React.useState<SettingsTab>(initialTab)
+  const [revealKey, setRevealKey] = React.useState(false)
+
+  const copyText = React.useCallback(async (text: string, okMsg: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      onNotify(okMsg, 'success')
+    } catch {
+      onNotify('剪贴板写入受限，请手动展开后复制。', 'error')
+    }
+  }, [onNotify])
   const effectiveIndexUrl =
     serverStatus?.config.releaseIndexUrl?.trim() ||
     serverStatus?.defaultReleaseIndexUrl ||
@@ -134,6 +158,75 @@ export function SettingsPage(props: SettingsPageProps) {
                   <button type="button" onClick={onClearManagedBinary} disabled={busy}>移除本地服务端</button>
                 ) : null}
               </div>
+            </article>
+
+            <article className="reference-panel">
+              <div className="pilot-panel-header">
+                <h2>服务端直连接口与长期密钥（供 CLI 直连）</h2>
+                <span className={`reference-status-badge ${serverAccess?.api_key_set ? 'reference-status-ready' : 'reference-status-stopped'}`}>
+                  {serverAccess?.api_key_set ? '已就绪' : '待启动/升级'}
+                </span>
+              </div>
+              <p className="reference-muted">
+                独立命令行工具直接对接运行中的服务端端口（不经过桌面端）。服务端首次启动会自动在自身配置中持久化长期 API 密钥，复制到命令行配置一次即可随时直连遥控与透传任意插件接口。
+              </p>
+              {serverAccess ? (
+                <>
+                  <dl className="pilot-update-dl">
+                    <FieldValue label="服务端地址" value={<span className="pilot-mono-small">{serverAccess.server_url}</span>} />
+                    <FieldValue
+                      label="长期 API 密钥"
+                      value={
+                        <span className="pilot-mono-small">
+                          {revealKey ? serverAccess.api_key : maskSecret(serverAccess.api_key)}
+                        </span>
+                      }
+                    />
+                    {serverAccess.config_file ? (
+                      <FieldValue label="服务端配置" value={<span className="pilot-mono-small">{serverAccess.config_file}</span>} />
+                    ) : null}
+                  </dl>
+                  <div className="reference-actions">
+                    <button type="button" onClick={() => setRevealKey(v => !v)} disabled={busy}>
+                      {revealKey ? '隐藏密钥' : '显示密钥'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void copyText(serverAccess.server_url, '已复制服务端地址。')}
+                      disabled={busy || !serverAccess.server_url}
+                    >
+                      复制地址
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void copyText(serverAccess.api_key, '已复制服务端长期 API 密钥。')}
+                      disabled={busy || !serverAccess.api_key}
+                    >
+                      复制密钥
+                    </button>
+                    <button
+                      type="button"
+                      className="pilot-btn-accent-inline"
+                      onClick={() =>
+                        void copyText(
+                          `compute-pilot config set --server ${serverAccess.server_url} --api-key ${serverAccess.api_key}`,
+                          '已复制 CLI 一键配置命令，粘贴到终端执行即可完成对接。'
+                        )
+                      }
+                      disabled={busy || !serverAccess.api_key}
+                    >
+                      复制 CLI 配置命令
+                    </button>
+                    <button type="button" onClick={onRotateServerApiKey} disabled={busy}>
+                      重新生成密钥
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p className="reference-muted">
+                  当前服务端尚未连接或版本早于 v0.4.2；更新并启动服务端后即可在此一键查看、复制或重置长期密钥。
+                </p>
+              )}
             </article>
 
             <article className="reference-panel">

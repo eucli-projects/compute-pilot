@@ -115,3 +115,85 @@ func TestServerAuthPluginUIPluginAPIAndWebSocketRPC(t *testing.T) {
 		t.Fatalf("unexpected store catalog ws response: %+v %s", catFrame, string(catFrame.Result))
 	}
 }
+
+func TestServerAccessKeyPersistenceAndLiveRotation(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "server-config.json")
+	cfg := config.DefaultServerConfig()
+	if generated, err := config.EnsureAPIKey(cfgPath, &cfg); err != nil || !generated || !strings.HasPrefix(cfg.APIKey, "cp_") {
+		t.Fatalf("EnsureAPIKey failed: generated=%v key=%q err=%v", generated, cfg.APIKey, err)
+	}
+	initialKey := cfg.APIKey
+
+	// Calling EnsureAPIKey again must be idempotent and keep existing key
+	if generated, err := config.EnsureAPIKey(cfgPath, &cfg); err != nil || generated || cfg.APIKey != initialKey {
+		t.Fatalf("second EnsureAPIKey changed key: generated=%v key=%q err=%v", generated, cfg.APIKey, err)
+	}
+
+	reg := plugin.NewRegistry()
+	host, err := NewHost(context.Background(), cfg, paths.Layout{DataDir: tmp, OutputsDir: filepath.Join(tmp, "outputs")}, reg)
+	if err != nil {
+		t.Fatalf("NewHost failed: %v", err)
+	}
+
+	srv := NewServerWithSession(host, initialKey, "session-tok")
+	srv.ConfigureAccess(cfg.ListenAddr, cfgPath, func(newKey string) error {
+		latest, err := config.LoadServerConfig(cfgPath)
+		if err != nil {
+			return err
+		}
+		latest.APIKey = newKey
+		return config.SaveServerConfig(cfgPath, latest)
+	})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	srv.SetBoundURL(ts.URL)
+
+	// 1. Direct CLI auth using server's long-lived X-API-Key works
+	req1, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/server/access", nil)
+	req1.Header.Set("X-API-Key", initialKey)
+	resp1, err := http.DefaultClient.Do(req1)
+	if err != nil || resp1.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/server/access with X-API-Key failed: err=%v status=%v", err, resp1)
+	}
+	var acc1 ServerAccessInfo
+	_ = json.NewDecoder(resp1.Body).Decode(&acc1)
+	_ = resp1.Body.Close()
+	if acc1.APIKey != initialKey || acc1.ServerURL != ts.URL || !acc1.APIKeySet {
+		t.Fatalf("unexpected ServerAccessInfo: %+v", acc1)
+	}
+
+	// 2. Rotate key live via POST /api/server/access/rotate
+	reqRot, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/server/access/rotate", nil)
+	reqRot.Header.Set("Authorization", "Bearer session-tok")
+	respRot, err := http.DefaultClient.Do(reqRot)
+	if err != nil || respRot.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/server/access/rotate failed: err=%v", err)
+	}
+	var acc2 ServerAccessInfo
+	_ = json.NewDecoder(respRot.Body).Decode(&acc2)
+	_ = respRot.Body.Close()
+	if acc2.APIKey == "" || acc2.APIKey == initialKey {
+		t.Fatalf("expected new rotated API key, got %+v", acc2)
+	}
+
+	// 3. Old key is immediately rejected (401), new key succeeds (200) and is persisted to disk!
+	reqOld, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/plugins", nil)
+	reqOld.Header.Set("X-API-Key", initialKey)
+	respOld, _ := http.DefaultClient.Do(reqOld)
+	if respOld.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected old key to be rejected with 401, got %d", respOld.StatusCode)
+	}
+
+	reqNew, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/plugins", nil)
+	reqNew.Header.Set("X-API-Key", acc2.APIKey)
+	respNew, _ := http.DefaultClient.Do(reqNew)
+	if respNew.StatusCode != http.StatusOK {
+		t.Fatalf("expected new rotated key to succeed with 200, got %d", respNew.StatusCode)
+	}
+
+	reloaded, err := config.LoadServerConfig(cfgPath)
+	if err != nil || reloaded.APIKey != acc2.APIKey {
+		t.Fatalf("rotated key not persisted to server-config.json: %+v err=%v", reloaded, err)
+	}
+}
