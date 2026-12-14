@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -26,6 +27,31 @@ func TestCLIHelpVersionAndGuide(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), protocol.ServerVersion) {
 		t.Fatalf("unexpected version output: %s", out.String())
+	}
+
+	for _, args := range [][]string{{"--version"}, {"-V"}} {
+		out.Reset()
+		errBuf.Reset()
+		if code := run(args, strings.NewReader(""), &out, &errBuf); code != protocol.ExitOK {
+			t.Fatalf("%v failed: %d %s", args, code, errBuf.String())
+		}
+		if got := strings.TrimSpace(out.String()); got != "compute-pilot "+protocol.ServerVersion {
+			t.Fatalf("%v unexpected output: %q", args, got)
+		}
+	}
+
+	rawRel, err := os.ReadFile("release.json")
+	if err != nil {
+		t.Fatalf("read release.json: %v", err)
+	}
+	var rel struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(rawRel, &rel); err != nil {
+		t.Fatalf("parse release.json: %v", err)
+	}
+	if rel.Version != protocol.ServerVersion {
+		t.Fatalf("release.json version %q != protocol.ServerVersion %q", rel.Version, protocol.ServerVersion)
 	}
 
 	out.Reset()

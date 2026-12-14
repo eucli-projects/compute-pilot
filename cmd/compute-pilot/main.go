@@ -21,10 +21,11 @@ import (
 const cliVersion = protocol.ServerVersion
 
 type globalOpts struct {
-	JSONOut   bool
-	ServerURL string
-	APIKey    string
-	DataDir   string
+	JSONOut     bool
+	ShowVersion bool
+	ServerURL   string
+	APIKey      string
+	DataDir     string
 }
 
 func main() {
@@ -35,6 +36,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	opts, rest, code := parseGlobal(args, stdout, stderr)
 	if code >= 0 {
 		return code
+	}
+	if opts.ShowVersion {
+		return emitResult(stdout, opts.JSONOut, map[string]string{"version": cliVersion}, fmt.Sprintf("compute-pilot %s", cliVersion))
 	}
 	if len(rest) == 0 {
 		printRootHelp(stdout)
@@ -48,7 +52,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case "-h", "--help", "help":
 		printRootHelp(stdout)
 		return protocol.ExitOK
-	case "version":
+	case "-V", "--version", "version":
 		return emitResult(stdout, opts.JSONOut, map[string]string{"version": cliVersion}, fmt.Sprintf("compute-pilot %s", cliVersion))
 	case "guide":
 		return cmdGuide(subArgs, stdout, stderr)
@@ -110,6 +114,8 @@ func parseGlobal(args []string, stdout, stderr io.Writer) (globalOpts, []string,
 	fs.SetOutput(stderr)
 	var opts globalOpts
 	fs.BoolVar(&opts.JSONOut, "json", false, "Output structured JSON")
+	fs.BoolVar(&opts.ShowVersion, "version", false, "Print CLI version")
+	fs.BoolVar(&opts.ShowVersion, "V", false, "Print CLI version")
 	fs.StringVar(&opts.ServerURL, "server", "", "Override control daemon URL")
 	fs.StringVar(&opts.APIKey, "api-key", "", "Override control daemon API key")
 	fs.StringVar(&opts.DataDir, "data-dir", "", "Override portable data directory")
@@ -132,6 +138,7 @@ Usage:
 
 Global Flags:
   --json               Output structured JSON
+  -V, --version        Print CLI version
   --server <url>       Override control daemon URL
   --api-key <key>      Override control daemon API key
   --data-dir <dir>     Override portable data directory

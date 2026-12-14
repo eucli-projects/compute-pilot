@@ -1,0 +1,13 @@
+{
+  "id": "compute-pilot",
+  "name": "compute-pilot",
+  "description": "Compute Pilot 独立无状态薄客户端命令行（遥控 compute-pilotd 微内核服务端与外置场景插件）",
+  "versionSource": "cmd/compute-pilot/release.json",
+  "package": {
+    "windowsExecutable": "compute-pilot.exe",
+    "include": ["README.md"]
+  },
+  "verify": {
+    "versionArgs": ["--version"]
+  }
+}
