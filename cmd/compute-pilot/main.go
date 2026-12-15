@@ -133,7 +133,7 @@ func parseGlobal(args []string, stdout, stderr io.Writer) (globalOpts, []string,
 }
 
 func printRootHelp(w io.Writer) {
-	fmt.Fprintln(w, `compute-pilot - Thin CLI for compute-pilotd microkernel plugin host
+	_, _ = fmt.Fprintln(w, `compute-pilot - Thin CLI for compute-pilotd microkernel plugin host
 
 Usage:
   compute-pilot [global flags] <command> [args]
@@ -170,7 +170,7 @@ func cmdGuide(c *apiClient, args []string, opts globalOpts, stdout, stderr io.Wr
 	var pluginID string
 	fs.StringVar(&pluginID, "plugin", "", "Filter guide catalog or resolve topic within a specific plugin")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: compute-pilot guide [--plugin <id>] [list | <topic> | <plugin_id>/<topic>]")
+		_, _ = fmt.Fprintln(stderr, "Usage: compute-pilot guide [--plugin <id>] [list | <topic> | <plugin_id>/<topic>]")
 	}
 	reordered := reorderFlagsFirst(args, map[string]bool{"plugin": true})
 	if err := fs.Parse(reordered); err != nil {
@@ -236,7 +236,7 @@ func cmdGuide(c *apiClient, args []string, opts globalOpts, stdout, stderr io.Wr
 
 func cmdConfig(args []string, layout paths.Layout, opts globalOpts, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: compute-pilot config <show|set|reset>")
+		_, _ = fmt.Fprintln(stderr, "usage: compute-pilot config <show|set|reset>")
 		return protocol.ExitUsage
 	}
 	switch args[0] {
@@ -329,7 +329,7 @@ func (c *apiClient) doJSON(useLong bool, method, p string, reqBody any, respOut 
 	if err != nil {
 		return protocol.ExitUnavailable, fmt.Errorf("control daemon unreachable at %s (start compute-pilotd explicitly): %w", c.baseURL, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return protocol.ExitRuntime, err
@@ -538,7 +538,7 @@ func (c *apiClient) doRaw(useLong bool, method, p string, rawBody []byte) (int, 
 	if err != nil {
 		return protocol.ExitUnavailable, nil, fmt.Errorf("control daemon unreachable at %s (start compute-pilotd explicitly): %w", c.baseURL, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return protocol.ExitRuntime, nil, err
@@ -596,7 +596,7 @@ func cmdPluginAPI(c *apiClient, args []string, stdin io.Reader, opts globalOpts,
 	fs.Var(&queries, "query", "Query parameter key=value (repeatable)")
 	fs.BoolVar(&longTimeout, "long", false, "Use extended timeout for long-running plugin routes")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: compute-pilot plugin-api [--plugin <id>] [--method GET|POST|PUT|PATCH|DELETE] [--query k=v] [--body-json <json>|--body-file <path|->] <path>")
+		_, _ = fmt.Fprintln(stderr, "Usage: compute-pilot plugin-api [--plugin <id>] [--method GET|POST|PUT|PATCH|DELETE] [--query k=v] [--body-json <json>|--body-file <path|->] <path>")
 	}
 
 	reordered := reorderFlagsFirst(args, map[string]bool{
@@ -691,7 +691,7 @@ func cmdPluginAPI(c *apiClient, args []string, stdin io.Reader, opts globalOpts,
 	if opts.JSONOut {
 		return emitResult(stdout, true, map[string]any{"body": string(trimmed)}, "")
 	}
-	fmt.Fprintln(stdout, string(trimmed))
+	_, _ = fmt.Fprintln(stdout, string(trimmed))
 	return protocol.ExitOK
 }
 
@@ -884,7 +884,7 @@ func emitResult(stdout io.Writer, asJSON bool, data any, human string) int {
 		_ = enc.Encode(data)
 		return protocol.ExitOK
 	}
-	fmt.Fprintln(stdout, human)
+	_, _ = fmt.Fprintln(stdout, human)
 	return protocol.ExitOK
 }
 
@@ -895,6 +895,6 @@ func emitError(stderr io.Writer, asJSON bool, code int, errCode, msg string) int
 		_ = enc.Encode(protocol.ErrorResponse{Code: errCode, Message: msg})
 		return code
 	}
-	fmt.Fprintf(stderr, "Error [%s]: %s\n", errCode, msg)
+	_, _ = fmt.Fprintf(stderr, "Error [%s]: %s\n", errCode, msg)
 	return code
 }

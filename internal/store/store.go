@@ -165,7 +165,7 @@ func (c *Client) Install(ctx context.Context, pluginID string) (plugin.Discovere
 	}
 	tmpZipPath := tmpZip.Name()
 	_ = tmpZip.Close()
-	defer os.Remove(tmpZipPath)
+	defer func() { _ = os.Remove(tmpZipPath) }()
 
 	nBytes, actualHash, err := c.downloadAndHash(ctx, art.URL, tmpZipPath)
 	if err != nil {
@@ -221,7 +221,7 @@ func (c *Client) readText(ctx context.Context, rawURL string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d from %s", resp.StatusCode, rawURL)
 	}
@@ -251,13 +251,13 @@ func (c *Client) downloadAndHash(ctx context.Context, rawURL, dest string) (int6
 		}
 		r = resp.Body
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 
 	out, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return 0, "", err
 	}
-	defer out.Close()
+	defer func() { _ = out.Close() }()
 
 	h := sha256.New()
 	n, err := io.Copy(io.MultiWriter(out, h), r)
@@ -283,7 +283,8 @@ func ValidateDownloadOrigin(indexURL, downloadURL string) error {
 		}
 		return nil
 	}
-	if du.Scheme != "https" && !(du.Scheme == "http" && (du.Hostname() == "127.0.0.1" || du.Hostname() == "localhost")) {
+	isLocalHTTP := du.Scheme == "http" && (du.Hostname() == "127.0.0.1" || du.Hostname() == "localhost")
+	if du.Scheme != "https" && !isLocalHTTP {
 		return fmt.Errorf("download URL must use https: %s", downloadURL)
 	}
 	// If static index is served from GitHub raw/pages, lock download URL to GitHub release hosts & same owner
@@ -315,7 +316,7 @@ func extractZipSafe(zipPath, destDir string) error {
 	if err != nil {
 		return err
 	}
-	defer zr.Close()
+	defer func() { _ = zr.Close() }()
 	if err := os.MkdirAll(destDir, 0o755); err != nil {
 		return err
 	}

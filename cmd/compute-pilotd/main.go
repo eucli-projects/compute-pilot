@@ -28,6 +28,85 @@ func buildRegistry() (*plugin.Registry, error) {
 	return plugin.NewRegistry(), nil
 }
 
+func runInitConfig(cfgFile string) {
+	if _, err := os.Stat(cfgFile); err == nil {
+		fmt.Printf("Config already exists at %s\n", cfgFile)
+		return
+	}
+	defCfg := config.DefaultServerConfig()
+	defCfg.APIKey = config.GenerateAPIKey()
+	if err := config.SaveServerConfig(cfgFile, defCfg); err != nil {
+		log.Fatalf("[compute-pilotd] write default config failed: %v", err)
+	}
+	fmt.Printf("Default server config written to %s\n", cfgFile)
+}
+
+func runRotateAPIKey(cfgFile string) {
+	cfg, err := config.LoadServerConfig(cfgFile)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			cfg = config.DefaultServerConfig()
+		} else {
+			log.Fatalf("[compute-pilotd] load config failed: %v", err)
+		}
+	}
+	cfg.APIKey = config.GenerateAPIKey()
+	if err := config.SaveServerConfig(cfgFile, cfg); err != nil {
+		log.Fatalf("[compute-pilotd] save rotated api key failed: %v", err)
+	}
+	fmt.Printf("Rotated API key saved to %s\nServer: http://%s\nAPI Key: %s\n", cfgFile, cfg.ListenAddr, cfg.APIKey)
+}
+
+func loadOrInitRuntimeConfig(cfgFile string, managedMode bool, listenOverride string) config.ServerConfig {
+	cfg, err := config.LoadServerConfig(cfgFile)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) && managedMode {
+			cfg = config.DefaultServerConfig()
+			cfg.APIKey = config.GenerateAPIKey()
+			if saveErr := config.SaveServerConfig(cfgFile, cfg); saveErr != nil {
+				log.Fatalf("[compute-pilotd] auto-init config failed: %v", saveErr)
+			}
+			log.Printf("[compute-pilotd] initialized default config with long-lived API key at %s", cfgFile)
+		} else if errors.Is(err, os.ErrNotExist) {
+			log.Fatalf("[compute-pilotd] config not found at %s (run with --init-config to create one)", cfgFile)
+		} else {
+			log.Fatalf("[compute-pilotd] load config failed: %v", err)
+		}
+	}
+	if generated, gErr := config.EnsureAPIKey(cfgFile, &cfg); gErr != nil {
+		log.Printf("[compute-pilotd] warning: persist auto-generated api key failed: %v", gErr)
+	} else if generated {
+		log.Printf("[compute-pilotd] generated persistent server API key in %s", cfgFile)
+	}
+	if listenOverride != "" {
+		cfg.ListenAddr = listenOverride
+	}
+	return cfg
+}
+
+func announceServerReady(ln net.Listener, managedMode bool) {
+	addr := ln.Addr().(*net.TCPAddr)
+	if !managedMode {
+		fmt.Printf("%s listen=%s\n", protocol.ServerReadySignalPref, ln.Addr().String())
+		return
+	}
+	ready := map[string]any{
+		"type": "ready",
+		"ipc": map[string]any{
+			"mode":            "direct",
+			"transport":       "local-websocket",
+			"url":             fmt.Sprintf("ws://127.0.0.1:%d/ws", addr.Port),
+			"httpUrl":         fmt.Sprintf("http://127.0.0.1:%d", addr.Port),
+			"protocolVersion": 1,
+			"serverVersion":   protocol.ServerVersion,
+		},
+	}
+	if raw, mErr := json.Marshal(ready); mErr == nil {
+		fmt.Println(string(raw))
+	}
+	log.Printf("%s listen=%s (v5-managed)", protocol.ServerReadySignalPref, ln.Addr().String())
+}
+
 func main() {
 	var (
 		dataDir      = flag.String("data-dir", "", "Override portable data directory (default: <exeDir>/data or COMPUTE_PILOT_DATA_DIR)")
@@ -63,60 +142,15 @@ func main() {
 	}
 
 	if *initConfig {
-		if _, err := os.Stat(cfgFile); err == nil {
-			fmt.Printf("Config already exists at %s\n", cfgFile)
-			return
-		}
-		defCfg := config.DefaultServerConfig()
-		defCfg.APIKey = config.GenerateAPIKey()
-		if err := config.SaveServerConfig(cfgFile, defCfg); err != nil {
-			log.Fatalf("[compute-pilotd] write default config failed: %v", err)
-		}
-		fmt.Printf("Default server config written to %s\n", cfgFile)
+		runInitConfig(cfgFile)
 		return
 	}
-
 	if *rotateAPIKey {
-		cfg, err := config.LoadServerConfig(cfgFile)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				cfg = config.DefaultServerConfig()
-			} else {
-				log.Fatalf("[compute-pilotd] load config failed: %v", err)
-			}
-		}
-		cfg.APIKey = config.GenerateAPIKey()
-		if err := config.SaveServerConfig(cfgFile, cfg); err != nil {
-			log.Fatalf("[compute-pilotd] save rotated api key failed: %v", err)
-		}
-		fmt.Printf("Rotated API key saved to %s\nServer: http://%s\nAPI Key: %s\n", cfgFile, cfg.ListenAddr, cfg.APIKey)
+		runRotateAPIKey(cfgFile)
 		return
 	}
 
-	cfg, err := config.LoadServerConfig(cfgFile)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) && managedMode {
-			cfg = config.DefaultServerConfig()
-			cfg.APIKey = config.GenerateAPIKey()
-			if saveErr := config.SaveServerConfig(cfgFile, cfg); saveErr != nil {
-				log.Fatalf("[compute-pilotd] auto-init config failed: %v", saveErr)
-			}
-			log.Printf("[compute-pilotd] initialized default config with long-lived API key at %s", cfgFile)
-		} else if errors.Is(err, os.ErrNotExist) {
-			log.Fatalf("[compute-pilotd] config not found at %s (run with --init-config to create one)", cfgFile)
-		} else {
-			log.Fatalf("[compute-pilotd] load config failed: %v", err)
-		}
-	}
-	if generated, gErr := config.EnsureAPIKey(cfgFile, &cfg); gErr != nil {
-		log.Printf("[compute-pilotd] warning: persist auto-generated api key failed: %v", gErr)
-	} else if generated {
-		log.Printf("[compute-pilotd] generated persistent server API key in %s", cfgFile)
-	}
-	if *listenAddr != "" {
-		cfg.ListenAddr = *listenAddr
-	}
-
+	cfg := loadOrInitRuntimeConfig(cfgFile, managedMode, *listenAddr)
 	reg, err := buildRegistry()
 	if err != nil {
 		log.Fatalf("[compute-pilotd] register plugins failed: %v", err)
@@ -133,11 +167,10 @@ func main() {
 	srv.ConfigureAccess(cfg.ListenAddr, cfgFile, func(newKey string) error {
 		latest, loadErr := config.LoadServerConfig(cfgFile)
 		if loadErr != nil {
-			if errors.Is(loadErr, os.ErrNotExist) {
-				latest = cfg
-			} else {
+			if !errors.Is(loadErr, os.ErrNotExist) {
 				return loadErr
 			}
+			latest = cfg
 		}
 		latest.APIKey = newKey
 		if err := config.SaveServerConfig(cfgFile, latest); err != nil {
@@ -164,26 +197,7 @@ func main() {
 
 	errCh := make(chan error, 1)
 	go func() {
-		addr := ln.Addr().(*net.TCPAddr)
-		if managedMode {
-			ready := map[string]any{
-				"type": "ready",
-				"ipc": map[string]any{
-					"mode":            "direct",
-					"transport":       "local-websocket",
-					"url":             fmt.Sprintf("ws://127.0.0.1:%d/ws", addr.Port),
-					"httpUrl":         fmt.Sprintf("http://127.0.0.1:%d", addr.Port),
-					"protocolVersion": 1,
-					"serverVersion":   protocol.ServerVersion,
-				},
-			}
-			if raw, mErr := json.Marshal(ready); mErr == nil {
-				fmt.Println(string(raw))
-			}
-			log.Printf("%s listen=%s (v5-managed)", protocol.ServerReadySignalPref, ln.Addr().String())
-		} else {
-			fmt.Printf("%s listen=%s\n", protocol.ServerReadySignalPref, ln.Addr().String())
-		}
+		announceServerReady(ln, managedMode)
 		if err := httpSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
