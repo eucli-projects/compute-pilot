@@ -9,6 +9,7 @@ mod external_link_guard;
 mod fw_window;
 mod launch_config;
 mod native_dialog;
+mod native_notify;
 mod server_updater;
 mod shutdown;
 mod single_instance;
@@ -354,6 +355,7 @@ fn main() {
             pick_data_dir,
             reset_data_dir,
             hide_to_tray,
+            native_notify::send_system_notification,
             external_link_guard::open_external_url,
             app_ready,
             fw_initial_command,

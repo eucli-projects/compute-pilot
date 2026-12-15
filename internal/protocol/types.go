@@ -42,7 +42,7 @@ const (
 	DefaultKeepVersions   = 3
 	HeaderAPIKey          = "X-API-Key"
 	ServerReadySignalPref = "[compute-pilotd] READY"
-	ServerVersion         = "0.4.2"
+	ServerVersion         = "0.5.0"
 )
 
 // MetricItem is a plugin-defined display badge/metric rendered generically by host UIs.
@@ -141,4 +141,31 @@ type ServerEvent struct {
 	Type    string `json:"type"` // always "event"
 	Event   string `json:"event"`
 	Payload any    `json:"payload"`
+}
+
+// GuideTopicSummary describes one discoverable guide topic served by compute-pilotd or a plugin.
+type GuideTopicSummary struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Summary    string `json:"summary"`
+	WhenToRead string `json:"when_to_read"`
+	Source     string `json:"source"`
+	SourceName string `json:"source_name,omitempty"`
+	Version    string `json:"version,omitempty"`
+	Command    string `json:"command,omitempty"`
+}
+
+// GuideIndexResponse lists available multi-topic guides (core host + installed scenario plugins).
+type GuideIndexResponse struct {
+	ServerVersion string              `json:"server_version,omitempty"`
+	Source        string              `json:"source,omitempty"`
+	Version       string              `json:"version,omitempty"`
+	Topics        []GuideTopicSummary `json:"topics"`
+	Markdown      string              `json:"markdown,omitempty"`
+}
+
+// GuideArticleResponse returns one full Markdown guide article alongside its metadata.
+type GuideArticleResponse struct {
+	GuideTopicSummary
+	Content string `json:"content"`
 }

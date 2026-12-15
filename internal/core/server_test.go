@@ -197,3 +197,141 @@ func TestServerAccessKeyPersistenceAndLiveRotation(t *testing.T) {
 		t.Fatalf("rotated key not persisted to server-config.json: %+v err=%v", reloaded, err)
 	}
 }
+
+type guideEnabledPlugin struct {
+	fakeScenarioPlugin
+}
+
+func (g *guideEnabledPlugin) HTTPHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/guide", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"version": "1.2.3",
+			"topics": []map[string]any{
+				{
+					"id":           "overview",
+					"title":        "Demo Scenario Overview",
+					"summary":      "Scenario-specific usage summary",
+					"when_to_read": "First time using demo scenario",
+				},
+			},
+		})
+	})
+	mux.HandleFunc("/guide/", func(w http.ResponseWriter, r *http.Request) {
+		slug := strings.TrimPrefix(r.URL.Path, "/guide/")
+		if slug != "overview" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id":      "overview",
+			"title":   "Demo Scenario Overview",
+			"version": "1.2.3",
+			"content": "# Demo Scenario Guide\n\nComplete scenario guide body.",
+		})
+	})
+	return mux
+}
+
+func TestServerDynamicGuideAggregatesCoreAndPluginGuides(t *testing.T) {
+	tmp := t.TempDir()
+	reg := plugin.NewRegistry()
+	_ = reg.Register("guided", func(id string, _ map[string]any) (plugin.ScenarioPlugin, error) {
+		return &guideEnabledPlugin{fakeScenarioPlugin: fakeScenarioPlugin{id: id}}, nil
+	})
+	_ = reg.Register("plain", func(id string, _ map[string]any) (plugin.ScenarioPlugin, error) {
+		return &fakeScenarioPlugin{id: id}, nil
+	})
+	cfg := config.ServerConfig{
+		ListenAddr:    "127.0.0.1:8189",
+		DefaultPlugin: "demo-guided",
+		Plugins: map[string]config.PluginEntryConfig{
+			"demo-guided": {Type: "guided"},
+			"demo-plain":  {Type: "plain"},
+		},
+	}
+	host, err := NewHost(context.Background(), cfg, paths.Layout{DataDir: tmp, OutputsDir: filepath.Join(tmp, "outputs")}, reg)
+	if err != nil {
+		t.Fatalf("NewHost failed: %v", err)
+	}
+	srv := NewServer(host, "cp_guide_key")
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	doGet := func(path string) (*http.Response, []byte) {
+		req, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
+		req.Header.Set("X-API-Key", "cp_guide_key")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s failed: %v", path, err)
+		}
+		var b strings.Builder
+		buf := make([]byte, 4096)
+		for {
+			n, rErr := resp.Body.Read(buf)
+			if n > 0 {
+				b.Write(buf[:n])
+			}
+			if rErr != nil {
+				break
+			}
+		}
+		_ = resp.Body.Close()
+		return resp, []byte(b.String())
+	}
+
+	// 1. Aggregated index must contain core topics + namespaced guided plugin topic (and gracefully skip plain plugin)
+	resp, raw := doGet("/api/guide")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/guide status=%d body=%s", resp.StatusCode, string(raw))
+	}
+	var idx struct {
+		ServerVersion string `json:"server_version"`
+		Markdown      string `json:"markdown"`
+		Topics        []struct {
+			ID     string `json:"id"`
+			Source string `json:"source"`
+		} `json:"topics"`
+	}
+	if err := json.Unmarshal(raw, &idx); err != nil {
+		t.Fatalf("decode /api/guide failed: %v", err)
+	}
+	hasCore, hasPlugin := false, false
+	for _, tp := range idx.Topics {
+		if tp.ID == "overview" && tp.Source == "server" {
+			hasCore = true
+		}
+		if tp.ID == "demo-guided/overview" && tp.Source == "demo-guided" {
+			hasPlugin = true
+		}
+	}
+	if !hasCore || !hasPlugin || !strings.Contains(idx.Markdown, "demo-guided/overview") {
+		t.Fatalf("unexpected aggregated guide index: %+v", idx)
+	}
+
+	// 2. Core article lookup
+	respCore, rawCore := doGet("/api/guide/cli")
+	if respCore.StatusCode != http.StatusOK || !strings.Contains(string(rawCore), "plugin-api") {
+		t.Fatalf("GET /api/guide/cli unexpected: status=%d body=%s", respCore.StatusCode, string(rawCore))
+	}
+
+	// 3. Namespaced plugin article lookup
+	respPlug, rawPlug := doGet("/api/guide/demo-guided/overview")
+	if respPlug.StatusCode != http.StatusOK || !strings.Contains(string(rawPlug), "Complete scenario guide body.") {
+		t.Fatalf("GET /api/guide/demo-guided/overview unexpected: status=%d body=%s", respPlug.StatusCode, string(rawPlug))
+	}
+
+	// 4. Plugin-filtered lookup & plugin-ID shorthand
+	respShort, rawShort := doGet("/api/guide/demo-guided")
+	if respShort.StatusCode != http.StatusOK || !strings.Contains(string(rawShort), "demo-guided/overview") {
+		t.Fatalf("GET /api/guide/demo-guided unexpected: status=%d body=%s", respShort.StatusCode, string(rawShort))
+	}
+
+	// 5. Unknown topic returns 404
+	resp404, _ := doGet("/api/guide/does-not-exist")
+	if resp404.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown guide topic, got %d", resp404.StatusCode)
+	}
+}

@@ -53,10 +53,68 @@ func TestCLIHelpVersionAndGuide(t *testing.T) {
 	if rel.Version != protocol.ServerVersion {
 		t.Fatalf("release.json version %q != protocol.ServerVersion %q", rel.Version, protocol.ServerVersion)
 	}
+}
+
+func TestCLIGuideFetchesLiveFromServerAndHandlesOfflineGracefully(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/guide":
+			_ = json.NewEncoder(w).Encode(protocol.GuideIndexResponse{
+				ServerVersion: protocol.ServerVersion,
+				Topics: []protocol.GuideTopicSummary{
+					{ID: "overview", Title: "Core Overview", Source: "server"},
+					{ID: "demo/overview", Title: "Demo Plugin", Source: "demo"},
+				},
+				Markdown: "# Live Guide Index\n- `overview`\n- `demo/overview`",
+			})
+		case "/api/guide/demo/overview":
+			_ = json.NewEncoder(w).Encode(protocol.GuideArticleResponse{
+				GuideTopicSummary: protocol.GuideTopicSummary{ID: "demo/overview", Title: "Demo Plugin", Source: "demo"},
+				Content:           "# Demo Live Content\nDynamic from plugin!",
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(protocol.ErrorResponse{Code: "GUIDE_NOT_FOUND", Message: "unknown topic"})
+		}
+	}))
+	defer ts.Close()
+
+	tmp := t.TempDir()
+	var out, errBuf bytes.Buffer
+	if code := run([]string{"--data-dir", tmp, "--server", ts.URL, "guide"}, strings.NewReader(""), &out, &errBuf); code != protocol.ExitOK {
+		t.Fatalf("guide list failed: %d %s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "Live Guide Index") || !strings.Contains(out.String(), "demo/overview") {
+		t.Fatalf("unexpected guide list output: %s", out.String())
+	}
 
 	out.Reset()
-	if code := run([]string{"guide", "plugins"}, strings.NewReader(""), &out, &errBuf); code != protocol.ExitOK {
-		t.Fatalf("guide failed: %d", code)
+	errBuf.Reset()
+	if code := run([]string{"--data-dir", tmp, "--server", ts.URL, "guide", "demo/overview"}, strings.NewReader(""), &out, &errBuf); code != protocol.ExitOK {
+		t.Fatalf("guide article failed: %d %s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), "Dynamic from plugin!") {
+		t.Fatalf("unexpected guide article output: %s", out.String())
+	}
+
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"--json", "--data-dir", tmp, "--server", ts.URL, "guide", "demo/overview"}, strings.NewReader(""), &out, &errBuf); code != protocol.ExitOK {
+		t.Fatalf("guide --json failed: %d %s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), `"source": "demo"`) {
+		t.Fatalf("unexpected guide --json output: %s", out.String())
+	}
+
+	// Offline daemon returns ExitUnavailable with actionable hint
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"--data-dir", tmp, "--server", "http://127.0.0.1:1", "guide"}, strings.NewReader(""), &out, &errBuf); code != protocol.ExitUnavailable {
+		t.Fatalf("expected ExitUnavailable when server offline, got %d stderr=%s", code, errBuf.String())
+	}
+	if !strings.Contains(errBuf.String(), "compute-pilotd") {
+		t.Fatalf("expected helpful offline hint in stderr: %s", errBuf.String())
 	}
 }
 
