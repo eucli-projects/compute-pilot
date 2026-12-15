@@ -262,7 +262,7 @@ func (s *Server) handlePluginRoutes(w http.ResponseWriter, r *http.Request) {
 		var req protocol.ActionRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		req.PluginID = id
-		resp, err := s.backend.Invoke(r.Context(), action, req)
+		resp, err := s.backend.Invoke(s.detachedContext(), action, req)
 		if err != nil {
 			writeError(w, http.StatusBadGateway, "ACTION_FAILED", err.Error())
 			return
@@ -276,7 +276,11 @@ func (s *Server) handlePluginRoutes(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "PLUGIN_API_NOT_FOUND", "plugin has no registered HTTP handler")
 		return
 	}
-	r2 := r.Clone(r.Context())
+	proxyCtx := r.Context()
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		proxyCtx = context.WithoutCancel(proxyCtx)
+	}
+	r2 := r.Clone(proxyCtx)
 	r2.URL.Path = subPath
 	h.ServeHTTP(w, r2)
 }
@@ -359,6 +363,10 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"logs": s.backend.RecentLogs()})
 }
 
+func (s *Server) detachedContext() context.Context {
+	return context.Background()
+}
+
 func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "use POST")
@@ -366,7 +374,7 @@ func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
 	}
 	var req protocol.StartRequest
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	inst, err := s.backend.Start(r.Context(), req)
+	inst, err := s.backend.Start(s.detachedContext(), req)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "START_FAILED", err.Error())
 		return
@@ -381,7 +389,7 @@ func (s *Server) handleStop(w http.ResponseWriter, r *http.Request) {
 	}
 	var req protocol.StopRequest
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	if err := s.backend.Stop(r.Context(), req); err != nil {
+	if err := s.backend.Stop(s.detachedContext(), req); err != nil {
 		writeError(w, http.StatusBadGateway, "STOP_FAILED", err.Error())
 		return
 	}
@@ -400,7 +408,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	}
 	var req protocol.ActionRequest
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	resp, err := s.backend.Invoke(r.Context(), action, req)
+	resp, err := s.backend.Invoke(s.detachedContext(), action, req)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "ACTION_FAILED", err.Error())
 		return
@@ -462,7 +470,7 @@ func (s *Server) handleStoreInstall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
 		return
 	}
-	plugins, err := sb.InstallPlugin(r.Context(), body.ID, body.IndexURL)
+	plugins, err := sb.InstallPlugin(s.detachedContext(), body.ID, body.IndexURL)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "STORE_INSTALL_FAILED", err.Error())
 		return

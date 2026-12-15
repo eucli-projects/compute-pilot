@@ -161,7 +161,7 @@ func NewExternalPlugin(id, executable, workflowsDir string, options map[string]a
 		wfDir:      workflowsDir,
 		options:    options,
 		httpCli: &http.Client{
-			Timeout: 10 * time.Minute,
+			Timeout: 0,
 		},
 	}
 }
@@ -176,6 +176,73 @@ func (p *ExternalPlugin) HasUI() bool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return p.hasUI
+}
+
+func (p *ExternalPlugin) resolveWorkflowsDir(host HostContext) string {
+	wfDir := host.WorkflowsDir
+	if p.wfDir == "" {
+		return wfDir
+	}
+	if _, err := os.Stat(wfDir); err != nil {
+		return p.wfDir
+	}
+	if ents, err := os.ReadDir(wfDir); err != nil || len(ents) == 0 {
+		return p.wfDir
+	}
+	return wfDir
+}
+
+func (p *ExternalPlugin) awaitReadyHandshake(ctx context.Context, stdout io.Reader) (readyHandshake, error) {
+	hsCh := make(chan readyHandshake, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		sc := bufio.NewScanner(stdout)
+		sc.Buffer(make([]byte, 0, 64*1024), 512*1024)
+		for sc.Scan() {
+			line := strings.TrimSpace(sc.Text())
+			if line == "" {
+				continue
+			}
+			var hs readyHandshake
+			if json.Unmarshal([]byte(line), &hs) == nil && hs.Ready && hs.HTTPURL != "" {
+				hsCh <- hs
+				for sc.Scan() {
+				}
+				return
+			}
+		}
+		if err := sc.Err(); err != nil {
+			errCh <- err
+			return
+		}
+		errCh <- fmt.Errorf("external plugin %s exited before ready handshake", p.id)
+	}()
+
+	waitCtx, waitCancel := context.WithTimeout(ctx, 15*time.Second)
+	defer waitCancel()
+	select {
+	case hs := <-hsCh:
+		return hs, nil
+	case err := <-errCh:
+		return readyHandshake{}, err
+	case <-waitCtx.Done():
+		return readyHandshake{}, fmt.Errorf("external plugin %s startup timed out", p.id)
+	}
+}
+
+func buildPluginReverseProxy(targetURL *url.URL, prefix, token string) http.Handler {
+	rp := httputil.NewSingleHostReverseProxy(targetURL)
+	orig := rp.Director
+	rp.Director = func(req *http.Request) {
+		orig(req)
+		sub := req.URL.Path
+		if !strings.HasPrefix(sub, "/") {
+			sub = "/" + sub
+		}
+		req.URL.Path = prefix + sub
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return rp
 }
 
 func (p *ExternalPlugin) Init(ctx context.Context, host HostContext) error {
@@ -193,15 +260,7 @@ func (p *ExternalPlugin) Init(ctx context.Context, host HostContext) error {
 		optsRaw = []byte("{}")
 	}
 
-	wfDir := host.WorkflowsDir
-	if p.wfDir != "" {
-		if _, err := os.Stat(wfDir); err != nil {
-			wfDir = p.wfDir
-		} else if ents, err := os.ReadDir(wfDir); err != nil || len(ents) == 0 {
-			wfDir = p.wfDir
-		}
-	}
-
+	wfDir := p.resolveWorkflowsDir(host)
 	runCtx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(runCtx, p.executable, "--serve", "--listen", "127.0.0.1:0")
 	configurePluginProc(cmd)
@@ -241,7 +300,6 @@ func (p *ExternalPlugin) Init(ctx context.Context, host HostContext) error {
 		_ = cmd.Wait()
 	}()
 
-	// Stream stderr into host log bus
 	go func() {
 		sc := bufio.NewScanner(stderr)
 		sc.Buffer(make([]byte, 0, 64*1024), 512*1024)
@@ -253,65 +311,15 @@ func (p *ExternalPlugin) Init(ctx context.Context, host HostContext) error {
 		}
 	}()
 
-	// Read JSON ready handshake line from stdout with bounded timeout
-	hsCh := make(chan readyHandshake, 1)
-	errCh := make(chan error, 1)
-	go func() {
-		sc := bufio.NewScanner(stdout)
-		sc.Buffer(make([]byte, 0, 64*1024), 512*1024)
-		for sc.Scan() {
-			line := strings.TrimSpace(sc.Text())
-			if line == "" {
-				continue
-			}
-			var hs readyHandshake
-			if json.Unmarshal([]byte(line), &hs) == nil && hs.Ready && hs.HTTPURL != "" {
-				hsCh <- hs
-				// Keep draining stdout so child never blocks on pipe writes
-				for sc.Scan() {
-				}
-				return
-			}
-		}
-		if err := sc.Err(); err != nil {
-			errCh <- err
-			return
-		}
-		errCh <- fmt.Errorf("external plugin %s exited before ready handshake", p.id)
-	}()
-
-	waitCtx, waitCancel := context.WithTimeout(ctx, 15*time.Second)
-	defer waitCancel()
-	var hs readyHandshake
-	select {
-	case hs = <-hsCh:
-	case err := <-errCh:
+	hs, err := p.awaitReadyHandshake(ctx, stdout)
+	if err != nil {
 		cancel()
 		return err
-	case <-waitCtx.Done():
-		cancel()
-		return fmt.Errorf("external plugin %s startup timed out", p.id)
 	}
-
 	targetURL, err := url.Parse(hs.HTTPURL)
 	if err != nil {
 		cancel()
 		return fmt.Errorf("invalid plugin http_url %q: %w", hs.HTTPURL, err)
-	}
-
-	makeProxy := func(prefix string) http.Handler {
-		rp := httputil.NewSingleHostReverseProxy(targetURL)
-		orig := rp.Director
-		rp.Director = func(req *http.Request) {
-			orig(req)
-			sub := req.URL.Path
-			if !strings.HasPrefix(sub, "/") {
-				sub = "/" + sub
-			}
-			req.URL.Path = prefix + sub
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		return rp
 	}
 
 	p.mu.Lock()
@@ -327,9 +335,9 @@ func (p *ExternalPlugin) Init(ctx context.Context, host HostContext) error {
 	p.cancel = cancel
 	p.host = host
 	p.exitCh = exitCh
-	p.apiProxy = makeProxy("/_plugin/api")
+	p.apiProxy = buildPluginReverseProxy(targetURL, "/_plugin/api", token)
 	if hs.HasUI {
-		p.uiProxy = makeProxy("/_plugin/ui")
+		p.uiProxy = buildPluginReverseProxy(targetURL, "/_plugin/ui", token)
 	}
 	p.mu.Unlock()
 
@@ -428,7 +436,7 @@ func (p *ExternalPlugin) callJSON(ctx context.Context, method, path string, in a
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
 		var errObj struct {

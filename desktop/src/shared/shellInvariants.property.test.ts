@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { clamp, snapValue } from '../components/TracklessSlider'
 import { endpointUrlWithToken } from '../directClient'
 import { isExternalHref } from '../externalLinkGuard'
+import { formatInstanceStateLabel, syncInstanceStates } from './instanceNotify'
+import type { InstanceSummary } from '../types'
 
 const DEFAULT_SEED = 20261211
 const DEFAULT_RUNS = 120
@@ -107,6 +109,64 @@ describe('壳级纯函数属性不变量', () => {
           expect(isExternalHref(`#${slug}`, BASE_HREF)).toBe(false)
           expect(isExternalHref(`/${slug}`, BASE_HREF)).toBe(false)
           expect(isExternalHref(`https://${domain}.example/${slug}`, BASE_HREF)).toBe(true)
+        },
+      ),
+      PROPERTY_OPTIONS,
+    )
+  })
+
+  it('syncInstanceStates 在任意状态序列下仅在 starting -> ready 精确触发一次通知且绝不泄漏已移除键', () => {
+    const stateArb = fc.constantFrom('starting', 'ready', 'stopping', 'stopped', 'failed')
+    const idArb = fc.constantFrom('primary', 'inst-2', 'inst-3')
+    const tickArb = fc.array(
+      fc.record({
+        id: idArb,
+        plugin_id: fc.constant('demo-plugin'),
+        state: stateArb,
+      }),
+      { minLength: 0, maxLength: 4 },
+    )
+
+    fc.assert(
+      fc.property(
+        fc.array(tickArb, { minLength: 1, maxLength: 12 }),
+        (ticks) => {
+          const states = new Map<string, string>()
+          for (let i = 0; i < ticks.length; i += 1) {
+            // 按实例 id 去重模拟真实服务端快照
+            const dedup = new Map<string, InstanceSummary>()
+            for (const item of ticks[i]) dedup.set(item.id, item)
+            const snapshot = Array.from(dedup.values())
+
+            const prevCopy = new Map(states)
+            const notify = i > 0
+            const fired = syncInstanceStates(states, snapshot, notify)
+
+            // 规则 1：首次播种 (notify=false) 绝对不弹通知
+            if (!notify) {
+              expect(fired).toEqual([])
+            } else {
+              // 规则 2：触发的每个实例必须精确满足 prev === 'starting' && next === 'ready'
+              for (const inst of fired) {
+                expect(prevCopy.get(`${inst.plugin_id}:${inst.id}`)).toBe('starting')
+                expect(inst.state).toBe('ready')
+              }
+              // 规则 3：反过来，凡满足 starting -> ready 的实例必定被精准捕获
+              for (const inst of snapshot) {
+                const wasStarting = prevCopy.get(`${inst.plugin_id}:${inst.id}`) === 'starting'
+                const isReady = inst.state === 'ready'
+                const inFired = fired.some((x) => x.id === inst.id)
+                expect(inFired).toBe(wasStarting && isReady)
+              }
+            }
+
+            // 规则 4：状态表键集合与最新快照严格一致（绝不泄漏已退卡实例键）
+            expect(states.size).toBe(snapshot.length)
+            for (const inst of snapshot) {
+              expect(states.get(`${inst.plugin_id}:${inst.id}`)).toBe(inst.state)
+              expect(formatInstanceStateLabel(inst.state).length).toBeGreaterThan(0)
+            }
+          }
         },
       ),
       PROPERTY_OPTIONS,

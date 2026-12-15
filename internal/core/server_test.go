@@ -39,27 +39,42 @@ func TestServerAuthPluginUIPluginAPIAndWebSocketRPC(t *testing.T) {
 
 	// 1. Unauthenticated /api/plugins must return 401
 	resp, err := http.Get(ts.URL + "/api/plugins")
-	if err != nil || resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("expected 401 without token, got status=%v err=%v", resp.StatusCode, err)
+	if err != nil {
+		t.Fatalf("GET /api/plugins failed: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without token, got status=%v", resp.StatusCode)
 	}
 
 	// 2. Plugin self-hosted static UI returns 200 HTML
 	respUI, err := http.Get(ts.URL + "/plugins/demo-a/ui/")
-	if err != nil || respUI.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 on plugin UI, got status=%v err=%v", respUI.StatusCode, err)
+	if err != nil {
+		t.Fatalf("GET plugin UI failed: %v", err)
+	}
+	_ = respUI.Body.Close()
+	if respUI.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on plugin UI, got status=%v", respUI.StatusCode)
 	}
 
 	// 3. Authenticated plugin private HTTP route works
 	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/plugins/demo-a/ping", nil)
 	req.Header.Set("Authorization", "Bearer session-secret")
 	respAPI, err := http.DefaultClient.Do(req)
-	if err != nil || respAPI.StatusCode != http.StatusOK {
-		t.Fatalf("expected 200 on plugin API, got status=%v err=%v", respAPI.StatusCode, err)
+	if err != nil {
+		t.Fatalf("GET plugin API failed: %v", err)
+	}
+	_ = respAPI.Body.Close()
+	if respAPI.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 on plugin API, got status=%v", respAPI.StatusCode)
 	}
 
 	// 4. Authenticated WebSocket RPC works
 	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws?token=session-secret"
-	conn, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	conn, wsResp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if wsResp != nil {
+		_ = wsResp.Body.Close()
+	}
 	if err != nil {
 		t.Fatalf("ws dial failed: %v", err)
 	}
@@ -180,14 +195,22 @@ func TestServerAccessKeyPersistenceAndLiveRotation(t *testing.T) {
 	// 3. Old key is immediately rejected (401), new key succeeds (200) and is persisted to disk!
 	reqOld, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/plugins", nil)
 	reqOld.Header.Set("X-API-Key", initialKey)
-	respOld, _ := http.DefaultClient.Do(reqOld)
+	respOld, err := http.DefaultClient.Do(reqOld)
+	if err != nil {
+		t.Fatalf("old key request failed: %v", err)
+	}
+	_ = respOld.Body.Close()
 	if respOld.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected old key to be rejected with 401, got %d", respOld.StatusCode)
 	}
 
 	reqNew, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/plugins", nil)
 	reqNew.Header.Set("X-API-Key", acc2.APIKey)
-	respNew, _ := http.DefaultClient.Do(reqNew)
+	respNew, err := http.DefaultClient.Do(reqNew)
+	if err != nil {
+		t.Fatalf("new key request failed: %v", err)
+	}
+	_ = respNew.Body.Close()
 	if respNew.StatusCode != http.StatusOK {
 		t.Fatalf("expected new rotated key to succeed with 200, got %d", respNew.StatusCode)
 	}
@@ -260,13 +283,14 @@ func TestServerDynamicGuideAggregatesCoreAndPluginGuides(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	doGet := func(path string) (*http.Response, []byte) {
+	doGet := func(path string) (int, []byte) {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
 		req.Header.Set("X-API-Key", "cp_guide_key")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatalf("GET %s failed: %v", path, err)
 		}
+		defer func() { _ = resp.Body.Close() }()
 		var b strings.Builder
 		buf := make([]byte, 4096)
 		for {
@@ -278,14 +302,13 @@ func TestServerDynamicGuideAggregatesCoreAndPluginGuides(t *testing.T) {
 				break
 			}
 		}
-		_ = resp.Body.Close()
-		return resp, []byte(b.String())
+		return resp.StatusCode, []byte(b.String())
 	}
 
 	// 1. Aggregated index must contain core topics + namespaced guided plugin topic (and gracefully skip plain plugin)
-	resp, raw := doGet("/api/guide")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/guide status=%d body=%s", resp.StatusCode, string(raw))
+	status, raw := doGet("/api/guide")
+	if status != http.StatusOK {
+		t.Fatalf("GET /api/guide status=%d body=%s", status, string(raw))
 	}
 	var idx struct {
 		ServerVersion string `json:"server_version"`
@@ -312,26 +335,26 @@ func TestServerDynamicGuideAggregatesCoreAndPluginGuides(t *testing.T) {
 	}
 
 	// 2. Core article lookup
-	respCore, rawCore := doGet("/api/guide/cli")
-	if respCore.StatusCode != http.StatusOK || !strings.Contains(string(rawCore), "plugin-api") {
-		t.Fatalf("GET /api/guide/cli unexpected: status=%d body=%s", respCore.StatusCode, string(rawCore))
+	statusCore, rawCore := doGet("/api/guide/cli")
+	if statusCore != http.StatusOK || !strings.Contains(string(rawCore), "plugin-api") {
+		t.Fatalf("GET /api/guide/cli unexpected: status=%d body=%s", statusCore, string(rawCore))
 	}
 
 	// 3. Namespaced plugin article lookup
-	respPlug, rawPlug := doGet("/api/guide/demo-guided/overview")
-	if respPlug.StatusCode != http.StatusOK || !strings.Contains(string(rawPlug), "Complete scenario guide body.") {
-		t.Fatalf("GET /api/guide/demo-guided/overview unexpected: status=%d body=%s", respPlug.StatusCode, string(rawPlug))
+	statusPlug, rawPlug := doGet("/api/guide/demo-guided/overview")
+	if statusPlug != http.StatusOK || !strings.Contains(string(rawPlug), "Complete scenario guide body.") {
+		t.Fatalf("GET /api/guide/demo-guided/overview unexpected: status=%d body=%s", statusPlug, string(rawPlug))
 	}
 
 	// 4. Plugin-filtered lookup & plugin-ID shorthand
-	respShort, rawShort := doGet("/api/guide/demo-guided")
-	if respShort.StatusCode != http.StatusOK || !strings.Contains(string(rawShort), "demo-guided/overview") {
-		t.Fatalf("GET /api/guide/demo-guided unexpected: status=%d body=%s", respShort.StatusCode, string(rawShort))
+	statusShort, rawShort := doGet("/api/guide/demo-guided")
+	if statusShort != http.StatusOK || !strings.Contains(string(rawShort), "demo-guided/overview") {
+		t.Fatalf("GET /api/guide/demo-guided unexpected: status=%d body=%s", statusShort, string(rawShort))
 	}
 
 	// 5. Unknown topic returns 404
-	resp404, _ := doGet("/api/guide/does-not-exist")
-	if resp404.StatusCode != http.StatusNotFound {
-		t.Fatalf("expected 404 for unknown guide topic, got %d", resp404.StatusCode)
+	status404, _ := doGet("/api/guide/does-not-exist")
+	if status404 != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown guide topic, got %d", status404)
 	}
 }
