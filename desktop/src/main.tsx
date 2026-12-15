@@ -13,6 +13,7 @@ import {
   openExternalUrl,
   readDevEndpoint,
   resetConfiguredDataDir,
+  sendSystemNotification,
   startManagedServer,
   stopManagedServer,
 } from './directClient'
@@ -36,6 +37,7 @@ import type {
 } from './types'
 import { DEFAULT_LAUNCH_INFO } from './types'
 import { installExternalLinkGuard } from './externalLinkGuard'
+import { formatInstanceReadyNotice, syncInstanceStates } from './shared/instanceNotify'
 import './styles.css'
 
 function currentAppWindow() {
@@ -75,6 +77,8 @@ function App() {
   const [toast, setToast] = React.useState<ToastNotice | null>(null)
   const toastSeqRef = React.useRef(0)
   const readyRef = React.useRef(false)
+  const instanceStateMapRef = React.useRef<Map<string, string>>(new Map())
+  const hasSeededInstancesRef = React.useRef(false)
 
   const setNotice = React.useCallback((text: string | null, tone: 'success' | 'error' = 'success') => {
     if (!text) {
@@ -128,6 +132,17 @@ function App() {
     return { data: nextData, server: nextServer }
   }, [syncServerStatus])
 
+  const applyInstancesUpdate = React.useCallback((next: InstancesResponse, allowNotify: boolean) => {
+    const list = Array.isArray(next?.instances) ? next.instances : []
+    const newlyReady = syncInstanceStates(instanceStateMapRef.current, list, allowNotify)
+    setInstancesState(next)
+    for (const inst of newlyReady) {
+      const notice = formatInstanceReadyNotice(inst)
+      setNotice(`${notice.title} — ${notice.body}`)
+      void sendSystemNotification(notice.title, notice.body).catch(() => {})
+    }
+  }, [setNotice])
+
   const loadSnapshot = React.useCallback(async (activeClient: DirectClient) => {
     const [nextPlugins, nextInstances, nextHealth, nextLogs, nextAccess] = await Promise.all([
       activeClient.request<PluginsResponse>('pilot.plugins'),
@@ -137,13 +152,15 @@ function App() {
       activeClient.request<ServerAccessInfo>('pilot.server.access').catch(() => null),
     ])
     setPlugins(nextPlugins)
-    setInstancesState(nextInstances)
+    const allowNotify = hasSeededInstancesRef.current
+    hasSeededInstancesRef.current = true
+    applyInstancesUpdate(nextInstances, allowNotify)
     setHealth(nextHealth)
     setServerAccess(nextAccess)
     if (Array.isArray(nextLogs?.lines)) {
       setRecentLogs(nextLogs.lines)
     }
-  }, [])
+  }, [applyInstancesUpdate])
 
   const connect = React.useCallback(async (options?: { restartBackend?: boolean }) => {
     setBusy(true)
@@ -242,7 +259,7 @@ function App() {
     if (!client) return
     const unsubscribe = client.subscribe(event => {
       if (event.event === 'instances.updated' && event.payload && typeof event.payload === 'object') {
-        setInstancesState(event.payload as InstancesResponse)
+        applyInstancesUpdate(event.payload as InstancesResponse, true)
       } else if (event.event === 'plugins.updated' && event.payload && typeof event.payload === 'object') {
         setPlugins(event.payload as PluginsResponse)
       } else if (event.event === 'plugin.log' && event.payload && typeof event.payload === 'object') {
@@ -257,7 +274,7 @@ function App() {
       unsubscribe()
       client.close()
     }
-  }, [client])
+  }, [applyInstancesUpdate, client])
 
   const handleStopInstance = React.useCallback(async (pluginId: string, instanceId: string) => {
     if (!client) return
@@ -268,14 +285,14 @@ function App() {
         instance_id: instanceId,
         reason: 'desktop-user-stop',
       })
-      setInstancesState(next)
+      applyInstancesUpdate(next, false)
       setNotice(`已停止实例「${instanceId}」。`)
     } catch (e) {
       showError(errorMessage(e, '停止实例失败'))
     } finally {
       setBusy(false)
     }
-  }, [client, setNotice, showError])
+  }, [applyInstancesUpdate, client, setNotice, showError])
 
   const handleStartServer = React.useCallback(async () => {
     setBusy(true)
@@ -301,6 +318,8 @@ function App() {
     try {
       const next = await stopManagedServer()
       syncServerStatus(next)
+      instanceStateMapRef.current.clear()
+      hasSeededInstancesRef.current = false
       setInstancesState(null)
       setPhase('stopped')
       setNotice('托管服务端已停止。')

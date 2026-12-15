@@ -108,6 +108,19 @@ export async function openExternalUrl(url: string): Promise<void> {
   window.open(target, '_blank', 'noopener,noreferrer')
 }
 
+export async function sendSystemNotification(title: string, body: string): Promise<void> {
+  const cleanTitle = title.trim() || 'Compute Pilot'
+  const cleanBody = body.trim()
+  if (!cleanBody) return
+  if (isTauriRuntime()) {
+    await invoke('send_system_notification', { title: cleanTitle, body: cleanBody })
+    return
+  }
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    new Notification(cleanTitle, { body: cleanBody })
+  }
+}
+
 export async function fetchServerStatus(): Promise<ManagedServerStatus | null> {
   if (!isTauriRuntime()) return null
   return invoke<ManagedServerStatus>('server_status')

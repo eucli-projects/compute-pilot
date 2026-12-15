@@ -174,6 +174,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/api/store/install", s.withAuth(s.handleStoreInstall))
 	s.mux.HandleFunc("/api/server/access", s.withAuth(s.handleServerAccess))
 	s.mux.HandleFunc("/api/server/access/rotate", s.withAuth(s.handleServerAccessRotate))
+	s.mux.HandleFunc("/api/guide", s.withAuth(s.handleGuideIndex))
+	s.mux.HandleFunc("/api/guide/", s.withAuth(s.handleGuideArticle))
 }
 
 func (s *Server) isAuthorized(r *http.Request) bool {

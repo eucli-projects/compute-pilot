@@ -54,8 +54,6 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return protocol.ExitOK
 	case "-V", "--version", "version":
 		return emitResult(stdout, opts.JSONOut, map[string]string{"version": cliVersion}, fmt.Sprintf("compute-pilot %s", cliVersion))
-	case "guide":
-		return cmdGuide(subArgs, stdout, stderr)
 	}
 
 	layout, err := paths.Resolve(opts.DataDir)
@@ -80,6 +78,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	client := newAPIClient(cliCfg)
 	switch sub {
+	case "guide":
+		return cmdGuide(client, subArgs, opts, stdout, stderr)
 	case "ping":
 		return cmdPing(client, opts, stdout, stderr)
 	case "plugins":
@@ -160,34 +160,78 @@ Commands:
   drive-scan           Shortcut for plugin action 'drive-scan'
   build-assets         Shortcut for plugin action 'build-assets'
   config               Manage local CLI connection settings (show | set | reset)
-  guide [topic]        Read multi-topic guide (list | architecture | plugins | cli)
+  guide [topic]        Fetch live guide from compute-pilotd & plugins ([list|<topic>] [--plugin <id>])
   version              Print CLI version`)
 }
 
-func cmdGuide(args []string, stdout, stderr io.Writer) int {
-	topics := map[string]string{
-		"architecture": "Microkernel Host + Single Vertical Plugin Model:\n- compute-pilotd is a domain-blind plugin host providing isolated plugin data dirs, unified loopback auth (long-lived API key), static UI hosting, WebSocket broadcast, and instance aggregation.\n- compute-pilot is a stateless thin CLI that connects directly to compute-pilotd over HTTP+JSON and never embeds or auto-spawns the daemon.",
-		"plugins":      "Autonomous Scenario Plugins:\n- Every plugin is a self-contained vertical slice owning its own compute, transport, persistence, private data, HTTP routes (/api/plugins/<id>/*), and self-hosted Web UI.\n- Use `compute-pilot plugin-api` (alias `api`) to invoke any plugin's private HTTP/JSON routes generically without coupling domain logic into the CLI.",
-		"cli":          "Direct Server Connection & Generic Plugin API:\n1. Configure direct connection to compute-pilotd once:\n   compute-pilot config set --server http://127.0.0.1:8189 --api-key <SERVER_API_KEY>\n2. Verify connectivity:\n   compute-pilot ping\n3. Call any plugin private route generically (domain-blind forwarding):\n   compute-pilot plugin-api [--plugin <id>] [--method GET|POST|PUT|DELETE] [--query k=v] [--body-json <json>|--body-file <path|->] <path>",
+func cmdGuide(c *apiClient, args []string, opts globalOpts, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("guide", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	var pluginID string
+	fs.StringVar(&pluginID, "plugin", "", "Filter guide catalog or resolve topic within a specific plugin")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: compute-pilot guide [--plugin <id>] [list | <topic> | <plugin_id>/<topic>]")
 	}
-	topic := "list"
-	if len(args) > 0 {
-		topic = strings.ToLower(strings.TrimSpace(args[0]))
-	}
-	if topic == "list" {
-		fmt.Fprintln(stdout, "Available guide topics:")
-		fmt.Fprintln(stdout, "  architecture  Microkernel host & thin CLI split")
-		fmt.Fprintln(stdout, "  plugins       Single vertical scenario plugin contract")
-		fmt.Fprintln(stdout, "  cli           Direct server auth & generic plugin-api forwarding")
-		return protocol.ExitOK
-	}
-	body, ok := topics[topic]
-	if !ok {
-		fmt.Fprintf(stderr, "unknown guide topic %q (run 'compute-pilot guide list')\n", topic)
+	reordered := reorderFlagsFirst(args, map[string]bool{"plugin": true})
+	if err := fs.Parse(reordered); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return protocol.ExitOK
+		}
 		return protocol.ExitUsage
 	}
-	fmt.Fprintln(stdout, body)
-	return protocol.ExitOK
+
+	topic := ""
+	if fs.NArg() > 0 {
+		topic = strings.Trim(strings.TrimSpace(fs.Arg(0)), "/")
+	}
+
+	q := url.Values{}
+	if pid := strings.TrimSpace(pluginID); pid != "" {
+		q.Set("plugin", pid)
+	}
+	querySuffix := ""
+	if encoded := q.Encode(); encoded != "" {
+		querySuffix = "?" + encoded
+	}
+
+	if topic == "" || strings.EqualFold(topic, "list") {
+		var idx protocol.GuideIndexResponse
+		code, err := c.doJSON(false, http.MethodGet, "/api/guide"+querySuffix, nil, &idx)
+		if err != nil {
+			if code == protocol.ExitUnavailable {
+				hint := fmt.Sprintf("%s\n提示：指南由常驻服务端 compute-pilotd 与已安装场景插件实时提供。请先启动桌面端或 compute-pilotd，并用 `compute-pilot config set --server <URL> --api-key <KEY>` 配置直连后重试。", err.Error())
+				return emitError(stderr, opts.JSONOut, code, "UNAVAILABLE", hint)
+			}
+			return emitError(stderr, opts.JSONOut, code, "GUIDE_ERROR", err.Error())
+		}
+		md := strings.TrimSpace(idx.Markdown)
+		if md == "" {
+			var lines []string
+			lines = append(lines, "Available guide topics:")
+			for _, t := range idx.Topics {
+				lines = append(lines, fmt.Sprintf("  %s  %s", t.ID, t.Title))
+			}
+			md = strings.Join(lines, "\n")
+		}
+		return emitResult(stdout, opts.JSONOut, idx, md)
+	}
+
+	segs := strings.Split(topic, "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	reqPath := "/api/guide/" + strings.Join(segs, "/") + querySuffix
+
+	var art protocol.GuideArticleResponse
+	code, err := c.doJSON(false, http.MethodGet, reqPath, nil, &art)
+	if err != nil {
+		if code == protocol.ExitUnavailable {
+			hint := fmt.Sprintf("%s\n提示：指南由常驻服务端 compute-pilotd 与已安装场景插件实时提供。请先启动桌面端或 compute-pilotd 后重试。", err.Error())
+			return emitError(stderr, opts.JSONOut, code, "UNAVAILABLE", hint)
+		}
+		return emitError(stderr, opts.JSONOut, code, "GUIDE_ERROR", err.Error())
+	}
+	return emitResult(stdout, opts.JSONOut, art, strings.TrimSpace(art.Content))
 }
 
 func cmdConfig(args []string, layout paths.Layout, opts globalOpts, stdout, stderr io.Writer) int {

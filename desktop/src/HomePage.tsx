@@ -10,6 +10,7 @@ import type {
   StoreCatalogResponse,
   StorePluginItem,
 } from './types'
+import { formatInstanceStateLabel } from './shared/instanceNotify'
 
 const FALLBACK_SERVER_INDEX_URL =
   'https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json'
@@ -196,7 +197,7 @@ function InstanceCard({
           <div className="pilot-instance-title">
             <span>{inst.title || inst.id}</span>
             <span className={`pilot-pill ${inst.state === 'ready' ? 'pilot-pill-success' : 'pilot-pill-warn'}`}>
-              {inst.state}
+              {formatInstanceStateLabel(inst.state)}
             </span>
             {(inst.tags || []).map(tag => (
               <span key={tag} className="pilot-pill pilot-pill-muted">{tag}</span>
@@ -212,10 +213,12 @@ function InstanceCard({
           {inst.access_url ? (
             <button
               type="button"
-              className="pilot-btn pilot-btn-primary"
+              className={`pilot-btn ${inst.state === 'ready' ? 'pilot-btn-primary' : 'pilot-btn-soft'}`}
+              disabled={inst.state !== 'ready'}
+              title={inst.state === 'ready' ? '打开远端应用界面' : '实例正在准备中，就绪后自动开放打开'}
               onClick={() => onOpenExternal(inst.access_url!)}
             >
-              打开应用
+              {inst.state === 'ready' ? '打开应用' : '启动准备中...'}
             </button>
           ) : null}
           <button
