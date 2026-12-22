@@ -5,6 +5,7 @@
   "versionSource": "cmd/compute-pilot/release.json",
   "package": {
     "windowsExecutable": "compute-pilot.exe",
+    "linuxExecutable": "compute-pilot",
     "include": ["README.md"]
   },
   "verify": {
