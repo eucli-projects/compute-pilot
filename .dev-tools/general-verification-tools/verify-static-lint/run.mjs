@@ -197,6 +197,7 @@ function runStaticChecks() {
   section(3, 4, 'Go 服务端与 CLI 广义 Lint（golangci-lint）')
   runCommand('golangci-lint config verify', 'golangci-lint', ['config', 'verify', '--config', '.golangci.yml'])
   runCommand('golangci-lint run', 'golangci-lint', ['run', '--config', '.golangci.yml', '--max-issues-per-linter=0', '--max-same-issues=0', './...'])
+  runCommand('golangci-lint run (.dev-tools)', 'golangci-lint', ['run', '--config', path.join('..', '.golangci.yml'), '--max-issues-per-linter=0', '--max-same-issues=0', './...'], { cwd: path.join(REPO_ROOT, '.dev-tools') })
 
   section(4, 4, 'Rust 桌面外壳广义 Lint（cargo clippy --all-targets -- -D warnings）')
   runRustCheck('clippy')
