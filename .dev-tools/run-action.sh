@@ -28,11 +28,11 @@ run_action() {
       done
       ;;
     verify-unit)
-      for sub in atom-test-go-race atom-test-rust atom-test-desktop-build atom-test-desktop-unit atom-test-desktop-property atom-test-secret-scan; do
+      for sub in atom-test-go-race atom-test-devtools atom-test-rust atom-test-desktop-build atom-test-desktop-unit atom-test-desktop-property atom-test-secret-scan; do
         run_action "$sub"
       done
       ;;
-    verify-all)
+    verify-all-local)
       run_action verify-static
       run_action verify-unit
       ;;
