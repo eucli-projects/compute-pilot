@@ -19,9 +19,13 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(__dirname, '..')
 const SEMVER_STRICT = /^\d+\.\d+\.\d+$/
 
+const DEFAULT_RELEASE_REPO = 'noelle-silva/compute-pilot'
+const DEFAULT_INDEX_REPO = 'noelle-silva/compute-pilot'
+
 function parseArgs(argv) {
   const opts = {
-    target: 'compute-pilot-server',
+    releaseRepo: DEFAULT_RELEASE_REPO,
+    indexRepo: DEFAULT_INDEX_REPO,
     dryRun: false,
     offlineOnly: false,
     force: false,
@@ -33,10 +37,22 @@ function parseArgs(argv) {
     if (a === '--dry-run') opts.dryRun = true
     else if (a === '--offline-only') opts.offlineOnly = true
     else if (a === '--force') opts.force = true
-    else if (a === '--target' && argv[i + 1]) opts.target = argv[++i]
-    else if (a === '--out-dir' && argv[i + 1]) opts.outDir = path.resolve(argv[++i])
-    else if (a === '--help' || a === '-h') {
-      console.log('Usage: node .dev-tools/release-server.mjs [--target compute-pilot-server] [--dry-run] [--offline-only] [--force] [--out-dir <dir>]')
+    else if (a === '--release-repo') {
+      const value = argv[++i]
+      if (!value) throw new Error('--release-repo 需要参数 <owner/repo>')
+      opts.releaseRepo = value
+    } else if (a === '--index-repo') {
+      const value = argv[++i]
+      if (!value) throw new Error('--index-repo 需要参数 <owner/repo>')
+      opts.indexRepo = value
+    } else if (a === '--out-dir') {
+      const value = argv[++i]
+      if (!value) throw new Error('--out-dir 需要参数 <dir>')
+      opts.outDir = path.resolve(value)
+    } else if (a === '--help' || a === '-h') {
+      console.log(
+        `Usage: node .dev-tools/release-server.mjs [--release-repo ${DEFAULT_RELEASE_REPO}] [--index-repo ${DEFAULT_INDEX_REPO}] [--dry-run] [--offline-only] [--force] [--out-dir <dir>]`
+      )
       process.exit(0)
     } else {
       throw new Error(`未知参数: ${a}`)
@@ -85,7 +101,9 @@ function main() {
   const shouldClean = !opts.outDir
 
   try {
-    console.log(`[release-server] version=${version} target=${opts.target} stage=${tmpBase}`)
+    console.log(
+      `[release-server] version=${version} releaseRepo=${opts.releaseRepo} indexRepo=${opts.indexRepo} stage=${tmpBase}`
+    )
 
     const daemonName = `compute-pilotd-${opts.platform}.exe`
     const cliName = `compute-pilot-${opts.platform}.exe`
@@ -150,9 +168,11 @@ function main() {
 
     // 4. 转调 eucli-release 事务引擎（先预检远端索引 -> 先传资产 -> 后写回 catalog.json）
     const relArgs = [
-      '--target',
-      opts.target,
       'publish',
+      '--release-repo',
+      opts.releaseRepo,
+      '--tag-template',
+      '{id}-v{version}',
       '--id',
       'compute-pilotd',
       '--version',
@@ -169,10 +189,31 @@ function main() {
       sumsPath,
       '--entry',
       entryPath,
-      '--json',
+      '--index-repo',
+      opts.indexRepo,
+      '--index-branch',
+      'main',
+      '--index-mode',
+      'aggregate-array',
+      '--index-file',
+      'catalog.json',
+      '--array-field',
+      'releases',
+      '--id-field',
+      'id',
+      '--version-field',
+      'version',
+      '--sort-by',
+      'id',
+      '--timestamp-field',
+      'generatedAt',
+      '--require-existing-index',
+      '--history-field',
+      'versions',
     ]
     if (opts.dryRun) relArgs.push('--dry-run')
     if (opts.force) relArgs.push('--force')
+    relArgs.push('--json')
 
     console.log(`[release-server] invoking eucli-release (${opts.dryRun ? 'dry-run' : 'live'})...`)
     const out = runCmd('eucli-release', relArgs, REPO_ROOT)
