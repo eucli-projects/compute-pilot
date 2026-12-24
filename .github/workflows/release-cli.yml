@@ -1,0 +1,106 @@
+name: Release CLI
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '仅构建与离线校验预演（不上传 Release、不写远端索引）'
+        type: boolean
+        required: false
+        default: false
+      force:
+        description: '覆写同版本 Release 资产与索引快照'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cli-compute-pilot-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Run Go Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Run Go unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -count=1 ./...
+
+  build:
+    name: Build (${{ matrix.platform }})
+    needs: [test]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x86_64
+            goos: windows
+            goarch: amd64
+            ext: .exe
+          - platform: linux-x86_64
+            goos: linux
+            goarch: amd64
+            ext: ''
+          - platform: linux-aarch64
+            goos: linux
+            goarch: arm64
+            ext: ''
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Build compute-pilot CLI (${{ matrix.platform }})
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          mkdir -p "dist/${{ matrix.platform }}"
+          go build -trimpath -ldflags="-s -w" -o "dist/${{ matrix.platform }}/compute-pilot${{ matrix.ext }}" ./cmd/compute-pilot
+          ls -lh "dist/${{ matrix.platform }}/"
+          if [[ "${{ matrix.platform }}" == "linux-x86_64" ]]; then
+            ./dist/linux-x86_64/compute-pilot --version
+          fi
+
+      - name: Upload CLI platform binary
+        uses: actions/upload-artifact@v7
+        with:
+          name: cli-${{ matrix.platform }}
+          path: dist/${{ matrix.platform }}/compute-pilot${{ matrix.ext }}
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: Package, Verify & Publish CLI
+    needs: [build]
+    permissions:
+      contents: write
+    uses: noelle-silva/release-workflows/.github/workflows/release-cli.yml@main
+    with:
+      dry_run: ${{ inputs.dry_run }}
+      force: ${{ inputs.force }}
+    secrets:
+      INDEX_REPO_TOKEN: ${{ secrets.INDEX_REPO_TOKEN }}
