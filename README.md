@@ -50,6 +50,7 @@
 | --- | --- | --- |
 | [verify-static-lint](.dev-tools/general-verification-tools/verify-static-lint/README.md) | 三语言统一静态检查与零污染 Rust 单测 | `desktop` `tsc` / ESLint、主仓与 `.dev-tools` `golangci-lint`、Rust `clippy` 与 `--rust-test` |
 | [verify-secret-scan](.dev-tools/general-verification-tools/verify-secret-scan/README.md) | 静态密钥扫描与负向反证自测 | 工作树、暂存区与全量历史 `gitleaks` 扫描（`--redact` 脱敏） |
+| [verify-doc-check](.dev-tools/general-verification-tools/verify-doc-check/README.md) | 静态文档体检与负向反证自测 | 死链、野文档、根目录一跳直达硬门禁与锚点 `edm` 体检 |
 
 ## 发布（Release）
 

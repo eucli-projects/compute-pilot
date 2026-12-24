@@ -8,8 +8,8 @@
 
 ```powershell
 # 轻量入口（默认本机运行）
-eucli-run run compute-pilot verify-static     # atom-static-lint + atom-secret-scan + atom-version-check
-eucli-run run compute-pilot verify-unit       # Go 竞态单测 + .dev-tools 单测 + Rust 单测 + 桌面构建/单元/属性测试 + 密钥扫描自测
+eucli-run run compute-pilot verify-static     # atom-static-lint + atom-secret-scan + atom-doc-check + atom-version-check
+eucli-run run compute-pilot verify-unit       # Go 竞态单测 + .dev-tools 单测 + Rust 单测 + 桌面构建/单元/属性测试 + 密钥扫描与文档体检自测
 
 # 重型全量入口（默认通过 ci-route 路由到双平台云端 CI；未提交或未推送时拦截并给出指引）
 eucli-run run compute-pilot verify-all        # 默认走云端 GitHub Actions CI（低频 30 秒接管，已绿 SHA 秒级复用）
@@ -40,7 +40,8 @@ eucli-run run compute-pilot ci-watch -- <id>  # 按 30 秒间隔跟踪指定 CI 
 
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 在 `ubuntu-latest` 与 `windows-latest` 上直接调用底层原子（从不调用默认走云端的 `verify-all`）：
 
-- **Go & Security**：主模块与 `.dev-tools` 模块的 `golangci-lint`（共享仓根 `.golangci.yml`）、`gitleaks` 密钥扫描与自测、主模块与 `.dev-tools` 竞态单测（`go test -count=1 -race ./...`）。
+- **Go & Security**：主模块与 `.dev-tools` 模块的 `golangci-lint`（共享仓根 `.golangci.yml`）、`gitleaks` 密钥扫描与自测、`edm` 文档体检与自测、主模块与 `.dev-tools` 竞态单测（`go test -count=1 -race ./...`）。
+- **Doc Check**：[`.github/workflows/doc-check.yml`](../.github/workflows/doc-check.yml) 独立调用可复用工作流 `eucli-projects/eucli-doc-manager/.github/workflows/reusable-doc-check.yml@main` 执行全仓文档门禁（纯文档改动仅触发本工作流，跳过重型 CI）。
 - **Desktop Verify**：版本一致性校验、TypeScript 类型检查与 ESLint、桌面构建/单元/属性测试，以及 Windows 全量三语言静态检查与 Rust 桌面壳单测。
 - **Build Go**：交叉构建并上传 `windows-x86_64`、`linux-x86_64`、`linux-aarch64` 三平台的 `compute-pilot` 与 `compute-pilotd` 二进制产物。
 

@@ -10,13 +10,14 @@
 | --- | --- | --- |
 | [`verify-static-lint`](verify-static-lint/README.md) | `node .dev-tools/general-verification-tools/verify-static-lint/run.mjs` | 三语言统一静态检查：TypeScript 类型检查与 ESLint、主仓与 `.dev-tools` `golangci-lint`、Rust `cargo clippy -- -D warnings`；`--rust-test` 复用零污染保护执行 Rust 桌面壳单测 |
 | [`verify-secret-scan`](verify-secret-scan/README.md) | `node .dev-tools/general-verification-tools/verify-secret-scan/run.mjs` | 静态密钥扫描：以仓根 `.gitleaks.toml` 依次扫描工作树、暂存区与全量历史，强制 `--redact` 脱敏 |
+| [`verify-doc-check`](verify-doc-check/README.md) | `node .dev-tools/general-verification-tools/verify-doc-check/run.mjs` | 静态文档体检：基于 `edm` 校验死链、野文档、根 `README.md` 一跳直达硬门禁（`depth-exceeded`）与全部 Git 依赖锚点 |
 
 ## `eucli-run` 封装入口
 
 | 封装 | 串行动作 | 用途 |
 | --- | --- | --- |
-| `verify-static` | `atom-static-lint` → `atom-secret-scan` → `atom-version-check` | 三语言静态检查、密钥扫描与桌面版本一致性（默认本机） |
-| `verify-unit` | `atom-test-go-race` → `atom-test-devtools` → `atom-test-rust` → `atom-test-desktop-build` → `atom-test-desktop-unit` → `atom-test-desktop-property` → `atom-test-secret-scan` | 全量 Go/Rust/桌面单测、属性测试与密钥扫描自测（默认本机） |
+| `verify-static` | `atom-static-lint` → `atom-secret-scan` → `atom-doc-check` → `atom-version-check` | 三语言静态检查、密钥扫描、文档一跳门禁与桌面版本一致性（默认本机） |
+| `verify-unit` | `atom-test-go-race` → `atom-test-devtools` → `atom-test-rust` → `atom-test-desktop-build` → `atom-test-desktop-unit` → `atom-test-desktop-property` → `atom-test-secret-scan` → `atom-test-doc-check` | 全量 Go/Rust/桌面单测、属性测试与密钥扫描/文档体检自测（默认本机） |
 | `verify-all` | `ci-route`（默认路由至云端 CI） | 默认接管或触发双平台云端 GitHub Actions CI |
 | `verify-all-local` | `verify-static` → `verify-unit` | 纯本机离线兜底的全量静态与测试验收 |
 
