@@ -82,4 +82,4 @@
 
 4. **可选本地发布**：分别复用对应领域发布仓 CLI 并通过 `--core <release-workflows>` 指向通用内核（`node <compute-pilot-release-workflows>/bin/cp-release.mjs server ...` / `node <eucli-cli-release-workflows>/bin/cli-release.mjs ...` / `node <fast-window-release-workflows>/bin/fw-release.mjs app ...`；正式发布需提供对应 `GITHUB_TOKEN`，跨仓更新索引时另需 `INDEX_REPO_TOKEN`）。
 
-<!-- edm-dep: eucli-run.json @ 91e34d834cf2 -->
+<!-- edm-dep: eucli-run.json @ 4bc83d466c46 -->

@@ -41,4 +41,4 @@ Linux / macOS 可使用 `./.dev-tools/run-action.sh verify-instances-local`。
 go -C .dev-tools test -count=1 -race ./general-verification-tools/verify-inst-server/...
 ```
 
-<!-- edm-dep: .dev-tools/general-verification-tools/verify-inst-server/verifier.go @ 0000000 -->
+<!-- edm-dep: .dev-tools/general-verification-tools/verify-inst-server/verifier.go @ 4bc83d466c46 -->

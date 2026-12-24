@@ -79,4 +79,4 @@ eucli-testdata/
 
 真机端到端验收由 [verify-inst-server](../general-verification-tools/verify-inst-server/README.md) 全自动编排调用。
 
-<!-- edm-dep: .dev-tools/eucli-testdata/main.go @ 0000000 -->
+<!-- edm-dep: .dev-tools/eucli-testdata/main.go @ 4bc83d466c46 -->

@@ -51,5 +51,5 @@ eucli-run run compute-pilot ci-watch -- <id>       # 按 30 秒间隔跟踪指�
 - **Desktop Verify**：版本一致性校验、TypeScript 类型检查与 ESLint、桌面构建/单元/属性测试，以及 Windows 全量三语言静态检查与 Rust 桌面壳单测。
 - **Build Go**：交叉构建并上传 `windows-x86_64`、`linux-x86_64`、`linux-aarch64` 三平台的 `compute-pilot` 与 `compute-pilotd` 二进制产物。
 
-<!-- edm-dep: eucli-run.json @ 91e34d834cf2 -->
-<!-- edm-dep: .github/workflows/ci.yml @ 91e34d834cf2 -->
+<!-- edm-dep: eucli-run.json @ 4bc83d466c46 -->
+<!-- edm-dep: .github/workflows/ci.yml @ 4bc83d466c46 -->
