@@ -1,0 +1,51 @@
+name: Release Server
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '仅构建与离线校验预演（不上传 Release、不写本仓 catalog.json）'
+        type: boolean
+        required: false
+        default: false
+      force:
+        description: '覆写同版本 Release 资产与索引快照'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-server-compute-pilot-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Run Go Unit Tests
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Run Go unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -count=1 ./...
+
+  release:
+    name: Build, Verify & Publish Server
+    needs: [test]
+    permissions:
+      contents: write
+    uses: eucli-projects/release-workflows/.github/workflows/release-cp-server.yml@main
+    with:
+      dry_run: ${{ inputs.dry_run }}
+      force: ${{ inputs.force }}

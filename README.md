@@ -2,7 +2,7 @@
 
 面向算力与服务部署场景的**微内核插件宿主与统一控制中转平台（Compute Scenario Hub）**。
 
-本仓库专注**本体与核心平台**（领域无关微内核服务端 `compute-pilotd`、无状态薄 CLI `compute-pilot`、桌面客户端 `compute-pilot-desktop` 以及服务端发布静态索引 `catalog.json`）；具体业务场景插件（如 `comfyui-colab`）与可复用领域模块独立维护并发布在配套插件仓 `compute-pilot-plugins`。
+本仓库专注**本体与核心平台**（领域无关微内核服务端 `compute-pilotd`、无状态薄 CLI `compute-pilot`、桌面客户端 `compute-pilot-desktop` 以及服务端发布静态索引 `catalog.json`）。具体业务场景插件由各自独立仓库维护源码并发布 GitHub Releases（例如 `comfyui-colab` 独立托管并发布在 `eucli-projects/colab-comfyui-cp-plugin`）；配套目录仓 `eucli-projects/compute-pilot-plugins` 为**纯静态目录索引仓库**（仅维护 `catalog.json`，零 Releases）。
 
 ## 定位与边界
 
@@ -18,7 +18,7 @@
 
 | 文档 | 干嘛的 | 什么时候必读 |
 | :--- | :--- | :--- |
-| [微内核架构与边界设计](./docs/architecture.md) | 阐述微内核宿主、外置插件进程承载、双仓发布架构与本机通信协议 | 初次了解项目设计或评审架构边界时 |
+| [微内核架构与边界设计](./docs/architecture.md) | 阐述微内核宿主、外置插件进程承载、多仓发布架构与本机通信协议 | 初次了解项目设计或评审架构边界时 |
 | [单一插件契约与开发指南](./docs/plugin-contract.md) | 定义场景插件外置协议（v1）、通用实例摘要、静态索引规范与商店安装流程 | 开发独立场景插件或对接插件商店时 |
 | [桌面客户端说明](./desktop/README.md) | 介绍桌面控制台、托管 `compute-pilotd` 侧车与插件自托管界面承载方式 | 编译、运行或打包桌面客户端时 |
 | [开发、验证与云端 CI](./docs/development.md) | 说明轻量本机验证、`verify-all` 默认云端 CI 路由、`verify-all-local` 离线兜底与双平台 CI 流水线 | 本地自检、触发云端 CI 或维护验证动作时 |
@@ -26,18 +26,27 @@
 
 ## 发布（Release）
 
-- **CLI / 服务端通道（默认云端发布）**：手动触发 [`.github/workflows/release-cli.yml`](.github/workflows/release-cli.yml)（调用 `eucli-projects/release-workflows/.github/workflows/release-cli.yml@main`），发布至本仓 GitHub Releases 并自动更新 `eucli-projects/eucli-cli-release`：
+本仓库包含 **3 条完全独立的发布通道**，默认均通过 GitHub Actions 云端手动触发（底层复用 `eucli-projects/release-workflows`）：
 
-  ```bash
-  gh workflow run release-cli.yml -f dry_run=true   # 预演（不上传、不写远端索引）
-  gh workflow run release-cli.yml                   # 正式发布
-  ```
+1. **微内核服务端本体（`compute-pilotd`）**：版本源为 `internal/protocol/types.go`（`ServerVersion`）；默认云端手动触发 [`.github/workflows/release-server.yml`](.github/workflows/release-server.yml)（底层调用 `eucli-projects/release-workflows/.github/workflows/release-cp-server.yml@main`），发布至本仓 GitHub Releases（tag `compute-pilotd-v<version>`）并自动原子更新本仓根目录 `catalog.json`（供桌面客户端检查更新）：
 
-- **桌面客户端通道（默认云端发布）**：手动触发 [`.github/workflows/release-app.yml`](.github/workflows/release-app.yml)（调用 `eucli-projects/release-workflows/.github/workflows/release-fw-app.yml@main`），发布至本仓 GitHub Releases 并自动更新 `eucli-projects/fast-window-plugins-download`：
+   ```bash
+   gh workflow run release-server.yml -f dry_run=true   # 预演（不上传、不写本仓 catalog.json）
+   gh workflow run release-server.yml                   # 正式发布
+   ```
 
-  ```bash
-  gh workflow run release-app.yml -f dry_run=true   # 预演（不上传、不写远端索引）
-  gh workflow run release-app.yml                   # 正式发布
-  ```
+2. **薄客户端命令行（`compute-pilot`）**：版本源为 `internal/protocol/types.go`（`ServerVersion`）与 `cmd/compute-pilot/release.json`（须同步一致）；默认云端手动触发 [`.github/workflows/release-cli.yml`](.github/workflows/release-cli.yml)（底层调用 `eucli-projects/release-workflows/.github/workflows/release-cli.yml@main`），发布至本仓 GitHub Releases 并自动更新 `eucli-projects/eucli-cli-release` 的 `catalog.json`：
 
-- **可选本地发布**：显式要求本地执行时复用 `eucli-projects/release-workflows`（`node <release-workflows>/bin/release.mjs cli|fw-app ...`）。
+   ```bash
+   gh workflow run release-cli.yml -f dry_run=true      # 预演（不上传、不写远端索引）
+   gh workflow run release-cli.yml                      # 正式发布
+   ```
+
+3. **桌面客户端（`compute-pilot-desktop`）**：使用 `pnpm --dir desktop run apps:bump` 同步升版；默认云端手动触发 [`.github/workflows/release-app.yml`](.github/workflows/release-app.yml)（底层调用 `eucli-projects/release-workflows/.github/workflows/release-fw-app.yml@main`），发布至本仓 GitHub Releases 并自动更新 `eucli-projects/fast-window-plugins-download` 的 `catalog.json`：
+
+   ```bash
+   gh workflow run release-app.yml -f dry_run=true      # 预演（不上传、不写远端索引）
+   gh workflow run release-app.yml                      # 正式发布
+   ```
+
+4. **可选本地发布**：三条通道复用同一套零依赖引擎 `node <release-workflows>/bin/release.mjs cp-server|cli|fw-app --repo . ...`（正式发布需提供对应 `GITHUB_TOKEN`，跨仓更新索引时另需 `INDEX_REPO_TOKEN`）。

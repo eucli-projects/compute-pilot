@@ -396,7 +396,7 @@ export async function syncV5AppExecutable(config, opts = {}) {
   }
 }
 
-// 成品产出边界：装配 release 包并输出扁平商店基础包，发布由上层的中央工具负责。
+// 成品产出边界：装配 release 包并输出扁平商店基础包，发布由上层的 GitHub Actions 云端发布流程（eucli-projects/release-workflows）负责。
 export async function buildV5AppPackage(config, opts) {
   const profile = normalizeV5AppProfile(opts?.profile)
   if (profile !== DEFAULT_V5_APP_PROFILE) throw new Error('v5 app 正式打包只允许 release profile')
