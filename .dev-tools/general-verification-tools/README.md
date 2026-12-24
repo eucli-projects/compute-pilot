@@ -32,4 +32,4 @@ eucli-run run compute-pilot verify-all-local  # 本机兜底
 
 Linux / macOS 可使用 `./.dev-tools/run-action.sh <动作名>` 执行同一批动作。
 
-<!-- edm-dep: eucli-run.json @ 0feca6398584 -->
+<!-- edm-dep: eucli-run.json @ 91e34d834cf2 -->
