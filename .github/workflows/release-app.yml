@@ -55,6 +55,11 @@ jobs:
       - name: Check version consistency
         run: pnpm --dir desktop run apps:version:check
 
+      - name: Run desktop typecheck and unit tests
+        run: |
+          pnpm --dir desktop run typecheck
+          pnpm --dir desktop run test
+
       - name: Build and package Windows app
         shell: bash
         run: |
