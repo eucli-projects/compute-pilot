@@ -525,7 +525,7 @@ func (p *ExternalPlugin) Shutdown(ctx context.Context) error {
 	return nil
 }
 
-// CurrentPlatformKey matches the standardized platform key used in eucli-release static catalogs.
+// CurrentPlatformKey matches the standardized platform key used in static catalogs.
 func CurrentPlatformKey() string {
 	arch := runtime.GOARCH
 	switch arch {

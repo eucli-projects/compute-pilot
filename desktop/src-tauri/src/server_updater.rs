@@ -282,7 +282,7 @@ fn parse_release_index(
     let manifest: ReleaseIndexManifest =
         serde_json::from_str(json_text).map_err(|e| format!("解析发布索引 JSON 失败: {e}"))?;
 
-    // Support both eucli-release aggregate-array catalog.json (`releases`) and legacy `{ latest, platforms }`
+    // Support both aggregate-array static catalog.json (`releases`) and legacy `{ latest, platforms }`
     let (latest, notes, artifact) = if !manifest.releases.is_empty() {
         let entry = manifest
             .releases
