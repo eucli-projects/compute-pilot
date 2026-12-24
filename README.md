@@ -16,8 +16,9 @@
 
 ## 场景速查（先用现成工具，不另起炉灶）
 
-- **改动验收**：统一走仓根 `eucli-run.json` 动作（轻检跑本机 `verify-static` / `verify-unit`，重型全量 `verify-all` 默认经 [ci-route](.dev-tools/ci-route/README.md) 走双平台云端 CI，离线或本机兜底跑 `verify-all-local`；Linux/macOS 用 `.dev-tools/run-action.sh`）。
+- **改动验收**：统一走仓根 `eucli-run.json` 动作（轻检跑本机 `verify-static` / `verify-unit`，实机服务端与 CLI 验收跑 `verify-instances` / `verify-instances-local`，重型全量 `verify-all` 默认经 [ci-route](.dev-tools/ci-route/README.md) 走双平台云端 CI，离线或本机兜底跑 `verify-all-local`；Linux/macOS 用 `.dev-tools/run-action.sh`）。
 - **三语言静态检查与 Rust 单测**：直调 [verify-static-lint](.dev-tools/general-verification-tools/verify-static-lint/README.md)（自动还原 `desktop/src-tauri/gen/schemas/` 并规避 Windows `MAX_PATH`，不手跑裸命令弄脏工作树）。
+- **离线测试数据铺设与真机隔离验收**：用 [eucli-testdata](.dev-tools/eucli-testdata/README.md) 向独立目录确定性铺设 `baseline-ready` / `multi-plugin-catalog` 配置与离线目录（`testdata-list`），用 [verify-inst-server](.dev-tools/general-verification-tools/verify-inst-server/README.md) 一键完成真实 `compute-pilotd` / `compute-pilot` 跨平台隔离闭环核验。
 - **开发场景插件 / 多实例调试桌面端**：先查 [单一插件契约与外置协议（v1）](docs/plugin-contract.md) 与 [桌面客户端说明](desktop/README.md)（多实例端口隔离见 [desktop/launch](desktop/launch/README.md)，编译输出重定向见 [desktop/dev](desktop/dev/README.md)）。
 
 ## 完整总目录
@@ -42,7 +43,8 @@
 
 | 工具 | 干嘛的 | 什么时候翻阅 |
 | --- | --- | --- |
-| [ci-route](.dev-tools/ci-route/README.md) | 重型验证默认云端 CI 路由器（防递归、绝不擅自推草稿、低频 30 秒接管，保留 `verify-all-local` 兜底） | 理解或排查 `verify-all` 云端路由行为时 |
+| [ci-route](.dev-tools/ci-route/README.md) | 重型验证默认云端 CI 路由器（防递归、绝不擅自推草稿、低频 30 秒接管，保留 `verify-all-local` 兜底） | 理解或排查 `verify-all` / `verify-instances` 云端路由行为时 |
+| [eucli-testdata](.dev-tools/eucli-testdata/README.md) | 确定性测试数据生成器（`list` / `seed` / `clean`，支持 `baseline-ready` 与 `multi-plugin-catalog` 及受管目录安全守卫） | 铺设隔离 `compute-pilotd` / CLI 调试与验证数据时 |
 
 ### 四、自动化验证工具（[长期验证工具](.dev-tools/general-verification-tools/README.md)）
 
@@ -51,6 +53,7 @@
 | [verify-static-lint](.dev-tools/general-verification-tools/verify-static-lint/README.md) | 三语言统一静态检查与零污染 Rust 单测 | `desktop` `tsc` / ESLint、主仓与 `.dev-tools` `golangci-lint`、Rust `clippy` 与 `--rust-test` |
 | [verify-secret-scan](.dev-tools/general-verification-tools/verify-secret-scan/README.md) | 静态密钥扫描与负向反证自测 | 工作树、暂存区与全量历史 `gitleaks` 扫描（`--redact` 脱敏） |
 | [verify-doc-check](.dev-tools/general-verification-tools/verify-doc-check/README.md) | 静态文档体检与负向反证自测 | 死链、野文档、根目录一跳直达硬门禁与锚点 `edm` 体检 |
+| [verify-inst-server](.dev-tools/general-verification-tools/verify-inst-server/README.md) | 服务端与 CLI 隔离实机验证原子 | 现编真实二进制、确定性铺数、冷启动与鉴权、离线目录、CLI 持久化重启、双实例隔离、端口冲突与零污染守卫 |
 
 ## 发布（Release）
 

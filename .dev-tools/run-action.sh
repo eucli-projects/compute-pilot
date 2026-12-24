@@ -32,9 +32,15 @@ run_action() {
         run_action "$sub"
       done
       ;;
+    verify-instances-local)
+      for sub in atom-inst-server; do
+        run_action "$sub"
+      done
+      ;;
     verify-all-local)
       run_action verify-static
       run_action verify-unit
+      run_action verify-instances-local
       ;;
     *)
       local cmd
