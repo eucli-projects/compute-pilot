@@ -19,7 +19,7 @@ import (
 	"compute-pilot/internal/plugin"
 )
 
-const DefaultPluginIndexURL = "https://raw.githubusercontent.com/noelle-silva/compute-pilot-plugins/main/catalog.json"
+const DefaultPluginIndexURL = "https://raw.githubusercontent.com/eucli-projects/compute-pilot-plugins/main/catalog.json"
 
 type PlatformArtifact struct {
 	FileName   string `json:"fileName,omitempty"`

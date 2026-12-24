@@ -12,7 +12,7 @@ import type {
 type SettingsTab = 'server' | 'data' | 'diagnostics'
 
 const FALLBACK_SERVER_INDEX_URL =
-  'https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json'
+  'https://raw.githubusercontent.com/eucli-projects/compute-pilot/main/catalog.json'
 
 const SETTINGS_TABS: Array<SettingsTabItem<SettingsTab>> = [
   { id: 'server', label: '服务器管理与更新' },

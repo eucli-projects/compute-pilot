@@ -19,8 +19,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(__dirname, '..')
 const SEMVER_STRICT = /^\d+\.\d+\.\d+$/
 
-const DEFAULT_RELEASE_REPO = 'noelle-silva/compute-pilot'
-const DEFAULT_INDEX_REPO = 'noelle-silva/compute-pilot'
+const DEFAULT_RELEASE_REPO = 'eucli-projects/compute-pilot'
+const DEFAULT_INDEX_REPO = 'eucli-projects/compute-pilot'
 
 function parseArgs(argv) {
   const opts = {

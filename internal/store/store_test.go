@@ -39,19 +39,19 @@ func buildTestPluginZip(t *testing.T, zipPath string) (int64, string) {
 
 func TestValidateDownloadOriginRejectsThirdPartyHijack(t *testing.T) {
 	if err := ValidateDownloadOrigin(
-		"https://raw.githubusercontent.com/noelle-silva/compute-pilot-plugins/main/catalog.json",
-		"https://github.com/noelle-silva/compute-pilot-plugins/releases/download/comfyui-colab-v0.4.0/pkg.zip",
+		"https://raw.githubusercontent.com/eucli-projects/compute-pilot-plugins/main/catalog.json",
+		"https://github.com/eucli-projects/compute-pilot-plugins/releases/download/comfyui-colab-v0.4.0/pkg.zip",
 	); err != nil {
 		t.Fatalf("expected valid same-owner GitHub URL, got: %v", err)
 	}
 	if err := ValidateDownloadOrigin(
-		"https://raw.githubusercontent.com/noelle-silva/compute-pilot-plugins/main/catalog.json",
+		"https://raw.githubusercontent.com/eucli-projects/compute-pilot-plugins/main/catalog.json",
 		"https://evil.example.com/pkg.zip",
 	); err == nil {
 		t.Fatalf("expected third-party download host to be rejected")
 	}
 	if err := ValidateDownloadOrigin(
-		"https://raw.githubusercontent.com/noelle-silva/compute-pilot-plugins/main/catalog.json",
+		"https://raw.githubusercontent.com/eucli-projects/compute-pilot-plugins/main/catalog.json",
 		"https://github.com/attacker/repo/releases/download/v1/pkg.zip",
 	); err == nil {
 		t.Fatalf("expected mismatched GitHub owner to be rejected")

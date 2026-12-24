@@ -442,7 +442,7 @@ function buildTauriShimScript() {
       httpUrl: installed ? httpUrl : null,
       wsUrl: installed ? wsUrl : null,
       runtimeError: null,
-      defaultReleaseIndexUrl: 'https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json',
+      defaultReleaseIndexUrl: 'https://raw.githubusercontent.com/eucli-projects/compute-pilot/main/catalog.json',
       config: { releaseIndexUrl: '', customBinaryPath: '' },
     })
     const dataDirStatus = {
@@ -494,7 +494,7 @@ function buildTauriShimScript() {
               latestVersion: serverVersion,
               updateAvailable: !installed,
               platformKey: 'windows-x86_64',
-              downloadUrl: 'https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.1/compute-pilotd-windows-x86_64.exe',
+              downloadUrl: 'https://github.com/eucli-projects/compute-pilot/releases/download/compute-pilotd-v0.4.1/compute-pilotd-windows-x86_64.exe',
               sha256: '05542bf300d32171d619a60562d4a6c4b1d8f2c9f985e8105b6a297e3270380e',
               sizeBytes: 8276992,
               notes: null,
@@ -865,7 +865,7 @@ async function runScenarioA(browser, binaryPath, pluginPkgDir, staticSrv) {
     // 9. Desktop Settings Page (zero inputs, zero layout-shifting banners on check update!)
     await page.click('button[aria-label="服务器与设置"]')
     await page.waitForSelector('text=数据目录', { timeout: 5_000 })
-    await page.waitForSelector('text=https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json', { timeout: 5_000 })
+    await page.waitForSelector('text=https://raw.githubusercontent.com/eucli-projects/compute-pilot/main/catalog.json', { timeout: 5_000 })
     const inputCount = await page.locator('.reference-settings-panel input').count()
     assert.equal(inputCount, 0, '服务端在线更新应完全内置，不应在主设置页暴露冗余输入框')
     const dlDisabled = await page.locator('button:has-text("下载并更新服务端")').isDisabled()
