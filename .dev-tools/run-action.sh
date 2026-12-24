@@ -23,12 +23,12 @@ run_action() {
   local name="$1"
   case "$name" in
     verify-static)
-      for sub in atom-static-lint atom-secret-scan atom-version-check; do
+      for sub in atom-static-lint atom-secret-scan atom-doc-check atom-version-check; do
         run_action "$sub"
       done
       ;;
     verify-unit)
-      for sub in atom-test-go-race atom-test-devtools atom-test-rust atom-test-desktop-build atom-test-desktop-unit atom-test-desktop-property atom-test-secret-scan; do
+      for sub in atom-test-go-race atom-test-devtools atom-test-rust atom-test-desktop-build atom-test-desktop-unit atom-test-desktop-property atom-test-secret-scan atom-test-doc-check; do
         run_action "$sub"
       done
       ;;

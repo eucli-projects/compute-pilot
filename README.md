@@ -50,6 +50,7 @@
 | --- | --- | --- |
 | [verify-static-lint](.dev-tools/general-verification-tools/verify-static-lint/README.md) | 三语言统一静态检查与零污染 Rust 单测 | `desktop` `tsc` / ESLint、主仓与 `.dev-tools` `golangci-lint`、Rust `clippy` 与 `--rust-test` |
 | [verify-secret-scan](.dev-tools/general-verification-tools/verify-secret-scan/README.md) | 静态密钥扫描与负向反证自测 | 工作树、暂存区与全量历史 `gitleaks` 扫描（`--redact` 脱敏） |
+| [verify-doc-check](.dev-tools/general-verification-tools/verify-doc-check/README.md) | 静态文档体检与负向反证自测 | 死链、野文档、根目录一跳直达硬门禁与锚点 `edm` 体检 |
 
 ## 发布（Release）
 
@@ -78,4 +79,4 @@
 
 4. **可选本地发布**：分别复用对应领域发布仓 CLI 并通过 `--core <release-workflows>` 指向通用内核（`node <compute-pilot-release-workflows>/bin/cp-release.mjs server ...` / `node <eucli-cli-release-workflows>/bin/cli-release.mjs ...` / `node <fast-window-release-workflows>/bin/fw-release.mjs app ...`；正式发布需提供对应 `GITHUB_TOKEN`，跨仓更新索引时另需 `INDEX_REPO_TOKEN`）。
 
-<!-- edm-dep: eucli-run.json @ 0feca6398584 -->
+<!-- edm-dep: eucli-run.json @ 91e34d834cf2 -->
