@@ -45,7 +45,7 @@ jobs:
     needs: [test]
     permissions:
       contents: write
-    uses: eucli-projects/release-workflows/.github/workflows/release-cp-server.yml@main
+    uses: eucli-projects/compute-pilot-release-workflows/.github/workflows/release-cp-server.yml@main
     with:
       dry_run: ${{ inputs.dry_run }}
       force: ${{ inputs.force }}
