@@ -26,27 +26,27 @@
 
 ## 发布（Release）
 
-本仓库包含 **3 条完全独立的发布通道**，默认均通过 GitHub Actions 云端手动触发（底层复用 `eucli-projects/release-workflows`）：
+本仓库包含 **3 条完全独立的发布通道**，默认均通过 GitHub Actions 云端手动触发（底层分别复用对应领域发布仓）：
 
-1. **微内核服务端本体（`compute-pilotd`）**：版本源为 `internal/protocol/types.go`（`ServerVersion`）；默认云端手动触发 [`.github/workflows/release-server.yml`](.github/workflows/release-server.yml)（底层调用 `eucli-projects/release-workflows/.github/workflows/release-cp-server.yml@main`），发布至本仓 GitHub Releases（tag `compute-pilotd-v<version>`）并自动原子更新本仓根目录 `catalog.json`（供桌面客户端检查更新）：
+1. **微内核服务端本体（`compute-pilotd`）**：版本源为 `internal/protocol/types.go`（`ServerVersion`）；默认云端手动触发 [`.github/workflows/release-server.yml`](.github/workflows/release-server.yml)（底层调用 `eucli-projects/compute-pilot-release-workflows/.github/workflows/release-cp-server.yml@main`），发布至本仓 GitHub Releases（tag `compute-pilotd-v<version>`）并自动原子更新本仓根目录 `catalog.json`（供桌面客户端检查更新）：
 
    ```bash
    gh workflow run release-server.yml -f dry_run=true   # 预演（不上传、不写本仓 catalog.json）
    gh workflow run release-server.yml                   # 正式发布
    ```
 
-2. **薄客户端命令行（`compute-pilot`）**：版本源为 `internal/protocol/types.go`（`ServerVersion`）与 `cmd/compute-pilot/release.json`（须同步一致）；默认云端手动触发 [`.github/workflows/release-cli.yml`](.github/workflows/release-cli.yml)（底层调用 `eucli-projects/release-workflows/.github/workflows/release-cli.yml@main`），发布至本仓 GitHub Releases 并自动更新 `eucli-projects/eucli-cli-release` 的 `catalog.json`：
+2. **薄客户端命令行（`compute-pilot`）**：版本源为 `internal/protocol/types.go`（`ServerVersion`）与 `cmd/compute-pilot/release.json`（须同步一致）；默认云端手动触发 [`.github/workflows/release-cli.yml`](.github/workflows/release-cli.yml)（底层调用 `eucli-projects/eucli-cli-release-workflows/.github/workflows/release-cli.yml@main`），发布至本仓 GitHub Releases 并自动更新 `eucli-projects/eucli-cli-release` 的 `catalog.json`：
 
    ```bash
    gh workflow run release-cli.yml -f dry_run=true      # 预演（不上传、不写远端索引）
    gh workflow run release-cli.yml                      # 正式发布
    ```
 
-3. **桌面客户端（`compute-pilot-desktop`）**：使用 `pnpm --dir desktop run apps:bump` 同步升版；默认云端手动触发 [`.github/workflows/release-app.yml`](.github/workflows/release-app.yml)（底层调用 `eucli-projects/release-workflows/.github/workflows/release-fw-app.yml@main`），发布至本仓 GitHub Releases 并自动更新 `eucli-projects/fast-window-plugins-download` 的 `catalog.json`：
+3. **桌面客户端（`compute-pilot-desktop`）**：使用 `pnpm --dir desktop run apps:bump` 同步升版；默认云端手动触发 [`.github/workflows/release-app.yml`](.github/workflows/release-app.yml)（底层调用 `eucli-projects/fast-window-release-workflows/.github/workflows/release-fw-app.yml@main`），发布至本仓 GitHub Releases 并自动更新 `eucli-projects/fast-window-plugins-download` 的 `catalog.json`：
 
    ```bash
    gh workflow run release-app.yml -f dry_run=true      # 预演（不上传、不写远端索引）
    gh workflow run release-app.yml                      # 正式发布
    ```
 
-4. **可选本地发布**：三条通道复用同一套零依赖引擎 `node <release-workflows>/bin/release.mjs cp-server|cli|fw-app --repo . ...`（正式发布需提供对应 `GITHUB_TOKEN`，跨仓更新索引时另需 `INDEX_REPO_TOKEN`）。
+4. **可选本地发布**：分别复用对应领域发布仓 CLI 并通过 `--core <release-workflows>` 指向通用内核（`node <compute-pilot-release-workflows>/bin/cp-release.mjs server ...` / `node <eucli-cli-release-workflows>/bin/cli-release.mjs ...` / `node <fast-window-release-workflows>/bin/fw-release.mjs app ...`；正式发布需提供对应 `GITHUB_TOKEN`，跨仓更新索引时另需 `INDEX_REPO_TOKEN`）。
