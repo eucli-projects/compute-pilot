@@ -10,7 +10,7 @@
 - **服务端在线更新与生命周期托管**：内置 `compute-pilot` 官方静态发布索引，无需手动填写即可检查新版本、强制校验字节长度与 SHA-256 并自动落盘至当前便携数据目录的 `server/` 子目录，支持启动、停止、重启与移除本地服务端。
 - **本机 WebSocket 实时通信**：通过 `ws://127.0.0.1:<port>/ws?token=<sessionToken>` 进行 RPC 调用与实时事件推送（`instances.updated`、`plugins.updated`、`plugin.log`），界面零轮询定时器。
 - **统一场景插件中心与内置商店**：服务端启动后默认零插件，首页支持在「已安装插件」与「场景插件商店」之间切换，一键从官方静态插件索引下载校验并热加载独立场景插件；点进任意已安装插件直接渲染其自托管独立界面。
-- **Fast Window 商店分发**：客户端本体通过 `fw-release-protocol` 校验封装并发布至 Fast Window 渠道（不与 `compute-pilotd` 服务端发版混发）。
+- **Fast Window 商店分发**：客户端本体通过仓库云端工作流 [`.github/workflows/release-app.yml`](../.github/workflows/release-app.yml)（调用 `eucli-projects/release-workflows`）完成校验封装、发布至本仓 Releases 并自动更新 `eucli-projects/fast-window-plugins-download`（与 CLI / 服务端通道独立分开发布；预演 `gh workflow run release-app.yml -f dry_run=true`，正式 `gh workflow run release-app.yml`，可选本地复用 `node <release-workflows>/bin/release.mjs fw-app ...`）。
 
 ## 常用开发命令
 

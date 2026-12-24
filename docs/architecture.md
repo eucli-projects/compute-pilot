@@ -25,4 +25,4 @@
 - 所有运行状态严格锚定在应用自带便携数据目录（`FW_APP_DATA_DIR` 或实例根目录下的 `data/`），绝不读写系统全局 `AppData` 或污染工作目录。
 - 托管服务端落点在 `<dataDir>/server/`，插件包落点在 `<dataDir>/installed-plugins/<id>/`，插件运行私有数据隔离在 `<dataDir>/plugins/<id>/`，三层分离确保全新安装纯净空白且升级绝不丢失用户数据与凭据。
 - 静态索引下载强制执行来源白名单、字节长度核对、SHA-256 校验与防路径穿越解压。
-- 公开源码、发布包装脚本与对外文档中严禁硬编码私人账号、密钥或本机绝对路径；GitHub 发布事务统一委托给 `eucli-release`。
+- 公开源码、发布脚本与对外文档中严禁硬编码私人账号、密钥或本机绝对路径；GitHub 发布事务统一通过本仓 GitHub Actions 发布工作流（`release-cli.yml` / `release-app.yml`，底层调用 `eucli-projects/release-workflows`）完成。

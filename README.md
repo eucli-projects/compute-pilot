@@ -22,4 +22,22 @@
 | [单一插件契约与开发指南](./docs/plugin-contract.md) | 定义场景插件外置协议（v1）、通用实例摘要、静态索引规范与商店安装流程 | 开发独立场景插件或对接插件商店时 |
 | [桌面客户端说明](./desktop/README.md) | 介绍桌面控制台、托管 `compute-pilotd` 侧车与插件自托管界面承载方式 | 编译、运行或打包桌面客户端时 |
 | [开发、验证与云端 CI](./docs/development.md) | 说明轻量本机验证、`verify-all` 默认云端 CI 路由、`verify-all-local` 离线兜底与双平台 CI 流水线 | 本地自检、触发云端 CI 或维护验证动作时 |
-| [开发工具区（.dev-tools）](./.dev-tools/README.md) | 汇总 `ci-route` 云端路由器、静态检查/密钥扫描原子、Linux 动作调度器与发布脚本 | 维护仓内开发工具与验证原子时 |
+| [开发工具区（.dev-tools）](./.dev-tools/README.md) | 汇总 `ci-route` 云端路由器、静态检查/密钥扫描原子与 Linux 动作调度器 | 维护仓内开发工具与验证原子时 |
+
+## 发布（Release）
+
+- **CLI / 服务端通道（默认云端发布）**：手动触发 [`.github/workflows/release-cli.yml`](.github/workflows/release-cli.yml)（调用 `eucli-projects/release-workflows/.github/workflows/release-cli.yml@main`），发布至本仓 GitHub Releases 并自动更新 `eucli-projects/eucli-cli-release`：
+
+  ```bash
+  gh workflow run release-cli.yml -f dry_run=true   # 预演（不上传、不写远端索引）
+  gh workflow run release-cli.yml                   # 正式发布
+  ```
+
+- **桌面客户端通道（默认云端发布）**：手动触发 [`.github/workflows/release-app.yml`](.github/workflows/release-app.yml)（调用 `eucli-projects/release-workflows/.github/workflows/release-fw-app.yml@main`），发布至本仓 GitHub Releases 并自动更新 `eucli-projects/fast-window-plugins-download`：
+
+  ```bash
+  gh workflow run release-app.yml -f dry_run=true   # 预演（不上传、不写远端索引）
+  gh workflow run release-app.yml                   # 正式发布
+  ```
+
+- **可选本地发布**：显式要求本地执行时复用 `eucli-projects/release-workflows`（`node <release-workflows>/bin/release.mjs cli|fw-app ...`）。
