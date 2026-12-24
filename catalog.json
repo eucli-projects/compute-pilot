@@ -4,19 +4,19 @@
     {
       "assets": [
         {
-          "downloadUrl": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.5.1/compute-pilotd-windows-x86_64.exe",
+          "downloadUrl": "https://github.com/eucli-projects/compute-pilot/releases/download/compute-pilotd-v0.5.1/compute-pilotd-windows-x86_64.exe",
           "name": "compute-pilotd-windows-x86_64.exe",
           "sha256": "247d3aedc3c530a13a62b05cd383a62341f4383bb0eabb651faf6c8b8eb631e1",
           "sizeBytes": 8339968
         },
         {
-          "downloadUrl": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.5.1/compute-pilot-windows-x86_64.exe",
+          "downloadUrl": "https://github.com/eucli-projects/compute-pilot/releases/download/compute-pilotd-v0.5.1/compute-pilot-windows-x86_64.exe",
           "name": "compute-pilot-windows-x86_64.exe",
           "sha256": "d426d207c53f96f6d54be3c39592c569a89205584b88a664334403585a7b1e9e",
           "sizeBytes": 7002624
         },
         {
-          "downloadUrl": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.5.1/SHA256SUMS.txt",
+          "downloadUrl": "https://github.com/eucli-projects/compute-pilot/releases/download/compute-pilotd-v0.5.1/SHA256SUMS.txt",
           "name": "SHA256SUMS.txt",
           "sha256": "ef1bacc59f28be30a095193093b06ff26d4241d7e16c45c4be5678675e9772d2",
           "sizeBytes": 199
@@ -30,10 +30,10 @@
           "fileName": "compute-pilotd-windows-x86_64.exe",
           "sha256": "247d3aedc3c530a13a62b05cd383a62341f4383bb0eabb651faf6c8b8eb631e1",
           "sizeBytes": 8339968,
-          "url": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.5.1/compute-pilotd-windows-x86_64.exe"
+          "url": "https://github.com/eucli-projects/compute-pilot/releases/download/compute-pilotd-v0.5.1/compute-pilotd-windows-x86_64.exe"
         }
       },
-      "releaseUrl": "https://github.com/noelle-silva/compute-pilot/releases/tag/compute-pilotd-v0.5.1",
+      "releaseUrl": "https://github.com/eucli-projects/compute-pilot/releases/tag/compute-pilotd-v0.5.1",
       "tag": "compute-pilotd-v0.5.1",
       "updatedAt": "2026-12-15T08:27:24.7677655Z",
       "version": "0.5.1"

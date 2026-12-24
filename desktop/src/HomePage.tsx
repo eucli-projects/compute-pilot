@@ -13,7 +13,7 @@ import type {
 import { formatInstanceStateLabel } from './shared/instanceNotify'
 
 const FALLBACK_SERVER_INDEX_URL =
-  'https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json'
+  'https://raw.githubusercontent.com/eucli-projects/compute-pilot/main/catalog.json'
 
 type HomeTab = 'installed' | 'store'
 

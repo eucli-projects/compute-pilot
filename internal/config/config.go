@@ -39,7 +39,7 @@ type CLIConfig struct {
 	APIKey    string `json:"api_key"`
 }
 
-const DefaultPluginIndexURL = "https://raw.githubusercontent.com/noelle-silva/compute-pilot-plugins/main/catalog.json"
+const DefaultPluginIndexURL = "https://raw.githubusercontent.com/eucli-projects/compute-pilot-plugins/main/catalog.json"
 
 // GenerateAPIKey creates a cryptographically random long-lived server API key for direct CLI access.
 func GenerateAPIKey() string {

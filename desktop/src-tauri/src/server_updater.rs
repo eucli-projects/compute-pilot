@@ -12,7 +12,7 @@ use crate::data_dir;
 const MANAGER_CONFIG_FILE: &str = "server-manager.json";
 const SERVER_SUBDIR: &str = "server";
 pub(crate) const DEFAULT_SERVER_INDEX_URL: &str =
-    "https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json";
+    "https://raw.githubusercontent.com/eucli-projects/compute-pilot/main/catalog.json";
 const SERVER_CATALOG_ID: &str = "compute-pilotd";
 
 #[cfg(target_os = "windows")]
@@ -658,7 +658,7 @@ mod tests {
                     "platforms": {
                         "windows-x86_64": {
                             "fileName": "compute-pilotd-windows-x86_64.exe",
-                            "url": "https://github.com/noelle-silva/compute-pilot/releases/download/compute-pilotd-v0.4.1/compute-pilotd-windows-x86_64.exe",
+                            "url": "https://github.com/eucli-projects/compute-pilot/releases/download/compute-pilotd-v0.4.1/compute-pilotd-windows-x86_64.exe",
                             "sha256": "cafebabe",
                             "sizeBytes": 123456
                         }
@@ -683,7 +683,7 @@ mod tests {
     fn default_server_index_points_to_static_catalog() {
         assert_eq!(
             DEFAULT_SERVER_INDEX_URL,
-            "https://raw.githubusercontent.com/noelle-silva/compute-pilot/main/catalog.json"
+            "https://raw.githubusercontent.com/eucli-projects/compute-pilot/main/catalog.json"
         );
     }
 
