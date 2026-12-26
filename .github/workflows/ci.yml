@@ -213,6 +213,7 @@ jobs:
         if: runner.os == 'Windows'
         uses: Swatinem/rust-cache@v2
         with:
+          shared-key: rust-desktop
           workspaces: desktop/src-tauri
 
       - name: Tri-language static lint and Rust desktop tests (Windows)
