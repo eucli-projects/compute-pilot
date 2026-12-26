@@ -52,4 +52,4 @@ eucli-run run compute-pilot ci-watch -- <id>       # 按 30 秒间隔跟踪指�
 - **Build Go**：交叉构建并上传 `windows-x86_64`、`linux-x86_64`、`linux-aarch64` 三平台的 `compute-pilot` 与 `compute-pilotd` 二进制产物。
 
 <!-- edm-dep: eucli-run.json @ 4bc83d466c46 -->
-<!-- edm-dep: .github/workflows/ci.yml @ 4bc83d466c46 -->
+<!-- edm-dep: .github/workflows/ci.yml @ f0c0def5fe4b -->
