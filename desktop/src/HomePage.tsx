@@ -93,6 +93,33 @@ function PluginCard({
   )
 }
 
+function resolveStoreActionLabel(item: StorePluginItem, isInstalled: boolean, installing: boolean): string {
+  if (installing) return '正在下载并热加载...'
+  if (!item.platform_ready) return '暂不支持当前平台'
+  if (!isInstalled) return `一键安装 v${item.version}`
+  return item.update_available ? `升级至 v${item.version}` : '重新安装'
+}
+
+function resolveStoreBadge(item: StorePluginItem, isInstalled: boolean): { className: string; label: string } {
+  if (!item.platform_ready) {
+    return { className: 'pilot-pill pilot-pill-muted', label: `未适配 ${item.platform_key}` }
+  }
+  if (item.update_available) {
+    return { className: 'pilot-pill pilot-pill-warn', label: '发现新版' }
+  }
+  if (isInstalled) {
+    return { className: 'pilot-pill pilot-pill-success', label: '已安装最新' }
+  }
+  return { className: 'pilot-pill pilot-pill-accent', label: '可一键安装' }
+}
+
+function formatStoreVersion(item: StorePluginItem, installedVer: string): string {
+  if (installedVer && installedVer !== item.version) {
+    return `v${installedVer} → v${item.version}`
+  }
+  return `v${item.version}`
+}
+
 function StorePluginCard({
   item,
   installedPlugin,
@@ -110,15 +137,10 @@ function StorePluginCard({
 }) {
   const isInstalled = item.installed || Boolean(installedPlugin)
   const installedVer = item.installed_version || installedPlugin?.version || ''
-  const actionLabel = installing
-    ? '正在下载并热加载...'
-    : !item.platform_ready
-      ? '暂不支持当前平台'
-      : !isInstalled
-        ? `一键安装 v${item.version}`
-        : item.update_available
-          ? `升级至 v${item.version}`
-          : '重新安装'
+  const actionLabel = resolveStoreActionLabel(item, isInstalled, installing)
+  const badge = resolveStoreBadge(item, isInstalled)
+  const isPrimaryAction = !isInstalled || item.update_available
+  const tags = (item.tags || []).slice(0, 6)
 
   return (
     <article className="pilot-store-card">
@@ -126,21 +148,11 @@ function StorePluginCard({
         <div>
           <div className="pilot-plugin-name">{item.name || item.id}</div>
           <div className="pilot-plugin-type">
-            {item.id} · {installedVer && installedVer !== item.version
-              ? `v${installedVer} → v${item.version}`
-              : `v${item.version}`}
+            {item.id} · {formatStoreVersion(item, installedVer)}
           </div>
         </div>
         <div className="pilot-plugin-badges">
-          {!item.platform_ready ? (
-            <span className="pilot-pill pilot-pill-muted">未适配 {item.platform_key}</span>
-          ) : item.update_available ? (
-            <span className="pilot-pill pilot-pill-warn">发现新版</span>
-          ) : isInstalled ? (
-            <span className="pilot-pill pilot-pill-success">已安装最新</span>
-          ) : (
-            <span className="pilot-pill pilot-pill-accent">可一键安装</span>
-          )}
+          <span className={badge.className}>{badge.label}</span>
         </div>
       </div>
 
@@ -149,7 +161,7 @@ function StorePluginCard({
       ) : null}
 
       <div className="pilot-cap-row">
-        {(item.tags || []).slice(0, 6).map(tag => (
+        {tags.map(tag => (
           <span key={tag} className="pilot-cap-chip">{tag}</span>
         ))}
         <span className="pilot-cap-chip pilot-cap-chip-muted">{item.platform_key}</span>
@@ -158,7 +170,7 @@ function StorePluginCard({
       <div className="pilot-store-actions">
         <button
           type="button"
-          className={`pilot-btn ${!isInstalled || item.update_available ? 'pilot-btn-primary' : 'pilot-btn-soft'}`}
+          className={`pilot-btn ${isPrimaryAction ? 'pilot-btn-primary' : 'pilot-btn-soft'}`}
           disabled={disabled || installing || !item.platform_ready}
           onClick={() => onInstall(item.id)}
         >
@@ -246,6 +258,324 @@ function InstanceCard({
   )
 }
 
+function OnboardingView({
+  busy,
+  dataStatus,
+  serverStatus,
+  onInstallServer,
+  onOpenServerSettings,
+}: {
+  busy: boolean
+  dataStatus: DataDirStatus | null
+  serverStatus: ManagedServerStatus | null
+  onInstallServer: () => void
+  onOpenServerSettings: () => void
+}) {
+  const indexUrl = serverStatus?.defaultReleaseIndexUrl || FALLBACK_SERVER_INDEX_URL
+  return (
+    <section className="pilot-home-page" aria-label="首次初始化向导">
+      <div className="pilot-shell-container">
+        <article className="pilot-onboarding-card">
+          <span className="pilot-onboarding-kicker">全新空白安装 · 第 1 步 / 共 2 步</span>
+          <h1>安装 Compute Pilot 服务端</h1>
+          <p className="pilot-subtle">
+            Compute Pilot 客户端是纯轻量外壳，不随包内置服务端。点击下方按钮将直接从官方静态发布索引下载服务端、校验字节大小与 SHA-256 完整性，并落盘到本应用独立的便携数据目录后自动启动。
+          </p>
+
+          <dl className="pilot-onboarding-dl">
+            <dt>官方通道</dt>
+            <dd><span className="pilot-mono-small">{indexUrl}</span></dd>
+            <dt>当前平台</dt>
+            <dd>{serverStatus?.platformKey || 'windows-x86_64'}</dd>
+            <dt>便携落点</dt>
+            <dd>{dataStatus?.dataDir ? `${dataStatus.dataDir}` : '当前应用便携数据目录'}</dd>
+          </dl>
+
+          <div className="pilot-onboarding-actions">
+            <button
+              type="button"
+              className="pilot-btn pilot-btn-primary"
+              disabled={busy}
+              onClick={onInstallServer}
+            >
+              {busy ? '正在从官方索引下载并校验服务端...' : '一键下载并启动服务端'}
+            </button>
+            <button
+              type="button"
+              className="pilot-btn pilot-btn-soft"
+              disabled={busy}
+              onClick={onOpenServerSettings}
+            >
+              数据目录与设置
+            </button>
+          </div>
+
+          <p className="pilot-onboarding-foot">
+            第 2 步：服务端就绪后，首页默认保持零插件状态，你可以前往「场景插件商店」按需一键安装并热加载所需场景插件。
+          </p>
+        </article>
+      </div>
+    </section>
+  )
+}
+
+function InstalledPluginsView({
+  phase,
+  busy,
+  pluginList,
+  instances,
+  onOpenPlugin,
+  onOpenStore,
+  onOpenExternal,
+  onStopInstance,
+}: {
+  phase: BackendPhase
+  busy: boolean
+  pluginList: PluginSummary[]
+  instances: InstanceSummary[]
+  onOpenPlugin: (plugin: PluginSummary) => void
+  onOpenStore: () => void
+  onOpenExternal: (url: string) => void
+  onStopInstance: (pluginId: string, instanceId: string) => void
+}) {
+  const countForPlugin = (id: string) =>
+    instances.filter(inst => inst.plugin_id === id && inst.state !== 'stopped').length
+
+  return (
+    <>
+      <section className="pilot-section">
+        <div className="pilot-section-head">
+          <h2>已安装场景插件</h2>
+          <span className="pilot-subtle">点击进入对应场景的一站式工作台</span>
+        </div>
+        {pluginList.length === 0 ? (
+          <div className="pilot-empty-surface pilot-empty-cta">
+            <span>暂无已安装的场景插件，可从官方静态索引仓一键下载并热加载。</span>
+            <button
+              type="button"
+              className="pilot-btn pilot-btn-primary"
+              disabled={phase !== 'ready'}
+              onClick={onOpenStore}
+            >
+              前往场景插件商店
+            </button>
+          </div>
+        ) : (
+          <div className="pilot-plugin-grid">
+            {pluginList.map(plugin => (
+              <PluginCard
+                key={plugin.id}
+                plugin={plugin}
+                activeCount={countForPlugin(plugin.id)}
+                onOpen={onOpenPlugin}
+              />
+            ))}
+          </div>
+        )}
+      </section>
+
+      {(instances.length > 0 || phase !== 'ready') ? (
+        <section className="pilot-section">
+          <div className="pilot-section-head">
+            <h2>活跃实例总览</h2>
+            <span className="pilot-subtle">跨插件汇总当前正在运行的远端算力实例</span>
+          </div>
+
+          {instances.length === 0 ? (
+            <div className="pilot-empty-surface">
+              {phase === 'stopped'
+                ? 'compute-pilotd 服务端当前已停止，请先点击右上角「启动服务端」。'
+                : '正在连接托管服务端 compute-pilotd...'}
+            </div>
+          ) : (
+            <div className="pilot-instance-list">
+              {instances.map(inst => (
+                <InstanceCard
+                  key={`${inst.plugin_id}:${inst.id}`}
+                  inst={inst}
+                  busy={busy}
+                  onOpenExternal={onOpenExternal}
+                  onStop={onStopInstance}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      ) : null}
+    </>
+  )
+}
+
+function StoreCatalogView({
+  phase,
+  busy,
+  storeCatalog,
+  storeLoading,
+  storeItems,
+  pluginById,
+  installingPluginId,
+  onInstallStorePlugin,
+  onOpenPlugin,
+}: {
+  phase: BackendPhase
+  busy: boolean
+  storeCatalog: StoreCatalogResponse | null
+  storeLoading: boolean
+  storeItems: StorePluginItem[]
+  pluginById: Map<string, PluginSummary>
+  installingPluginId: string | null
+  onInstallStorePlugin: (pluginId: string) => void
+  onOpenPlugin: (plugin: PluginSummary) => void
+}) {
+  const renderStoreBody = () => {
+    if (phase !== 'ready') {
+      return <div className="pilot-empty-surface">请先启动 compute-pilotd 服务端，再浏览或安装场景插件。</div>
+    }
+    if (storeLoading && storeItems.length === 0) {
+      return <div className="pilot-empty-surface">正在读取官方插件静态索引...</div>
+    }
+    if (storeItems.length === 0) {
+      return <div className="pilot-empty-surface">当前静态索引中暂无可用插件，可点击右上角「刷新商店目录」重试。</div>
+    }
+    return (
+      <div className="pilot-plugin-grid">
+        {storeItems.map(item => (
+          <StorePluginCard
+            key={item.id}
+            item={item}
+            installedPlugin={pluginById.get(item.id)}
+            installing={installingPluginId === item.id}
+            disabled={busy || Boolean(installingPluginId)}
+            onInstall={onInstallStorePlugin}
+            onOpen={onOpenPlugin}
+          />
+        ))}
+      </div>
+    )
+  }
+
+  return (
+    <section className="pilot-section">
+      <div className="pilot-section-head">
+        <h2>官方场景插件商店</h2>
+        <span className="pilot-subtle">
+          {storeCatalog?.index_url
+            ? `索引源：${storeCatalog.index_url}`
+            : '由 compute-pilotd 直读静态索引，校验字节数与 SHA-256 后自动热加载'}
+        </span>
+      </div>
+      {renderStoreBody()}
+    </section>
+  )
+}
+
+function HomeHeroStrip({
+  phase,
+  busy,
+  serverStatus,
+  onStartServer,
+  onRefresh,
+  onOpenServerSettings,
+}: {
+  phase: BackendPhase
+  busy: boolean
+  serverStatus: ManagedServerStatus | null
+  onStartServer: () => void
+  onRefresh: () => void
+  onOpenServerSettings: () => void
+}) {
+  const needsStart = phase === 'stopped' || phase === 'failed'
+  const versionSuffix = serverStatus?.runningVersion ? `v${serverStatus.runningVersion}` : ''
+  const urlSuffix = serverStatus?.httpUrl ? ` · ${serverStatus.httpUrl}` : ''
+
+  return (
+    <header className="pilot-hero-strip">
+      <div className="pilot-hero-info">
+        <h1>场景插件中心</h1>
+        <p className="pilot-subtle">
+          托管服务端 {versionSuffix} · {sourceLabel(serverStatus?.binarySource)}{urlSuffix}
+        </p>
+      </div>
+
+      <div className="pilot-hero-actions">
+        {needsStart ? (
+          <button type="button" className="pilot-btn pilot-btn-primary" disabled={busy} onClick={onStartServer}>
+            启动服务端
+          </button>
+        ) : (
+          <button type="button" className="pilot-btn pilot-btn-soft" disabled={busy} onClick={onRefresh}>
+            刷新状态
+          </button>
+        )}
+        <button type="button" className="pilot-btn pilot-btn-soft" onClick={onOpenServerSettings}>
+          服务端管理与更新
+        </button>
+      </div>
+    </header>
+  )
+}
+
+function HomeTabToolbar({
+  homeTab,
+  pluginCount,
+  storeCount,
+  phase,
+  busy,
+  storeLoading,
+  onSelectInstalled,
+  onSelectStore,
+  onRefreshStore,
+}: {
+  homeTab: HomeTab
+  pluginCount: number
+  storeCount: number
+  phase: BackendPhase
+  busy: boolean
+  storeLoading: boolean
+  onSelectInstalled: () => void
+  onSelectStore: () => void
+  onRefreshStore: () => void
+}) {
+  const storeCountSuffix = storeCount > 0 ? ` (${storeCount})` : ''
+  return (
+    <div className="pilot-home-tabs-row">
+      <div className="reference-settings-toolbar" role="tablist" aria-label="插件视图切换">
+        <div className="reference-settings-tabs">
+          <button
+            type="button"
+            role="tab"
+            className="reference-settings-tab"
+            aria-selected={homeTab === 'installed'}
+            onClick={onSelectInstalled}
+          >
+            已安装插件 ({pluginCount})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className="reference-settings-tab"
+            aria-selected={homeTab === 'store'}
+            onClick={onSelectStore}
+          >
+            场景插件商店{storeCountSuffix}
+          </button>
+        </div>
+      </div>
+
+      {homeTab === 'store' ? (
+        <button
+          type="button"
+          className="pilot-btn pilot-btn-soft"
+          disabled={busy || storeLoading || phase !== 'ready'}
+          onClick={onRefreshStore}
+        >
+          {storeLoading ? '正在拉取静态目录...' : '刷新商店目录'}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
 export function HomePage(props: HomePageProps) {
   const {
     phase,
@@ -272,229 +602,78 @@ export function HomePage(props: HomePageProps) {
 
   const [homeTab, setHomeTab] = React.useState<HomeTab>('installed')
 
-  const instances = instancesState?.instances || []
-  const pluginList = plugins?.plugins || []
+  const instances = instancesState?.instances ?? []
+  const pluginList = plugins?.plugins ?? []
   const pluginById = new Map(pluginList.map(p => [p.id, p]))
-  const storeItems = storeCatalog?.plugins || []
-
-  const countForPlugin = (id: string) =>
-    instances.filter(inst => inst.plugin_id === id && inst.state !== 'stopped').length
+  const storeItems = storeCatalog?.plugins ?? []
 
   const openStoreTab = (forceRefresh = false) => {
     setHomeTab('store')
-    if (phase === 'ready' && (forceRefresh || (!storeCatalog && !storeLoading))) {
+    const shouldLoad = forceRefresh || (!storeCatalog && !storeLoading)
+    if (phase === 'ready' && shouldLoad) {
       onLoadStoreCatalog(forceRefresh)
     }
   }
 
   if (phase === 'not_installed') {
-    const indexUrl = serverStatus?.defaultReleaseIndexUrl || FALLBACK_SERVER_INDEX_URL
     return (
-      <section className="pilot-home-page" aria-label="首次初始化向导">
-        <div className="pilot-shell-container">
-          <article className="pilot-onboarding-card">
-            <span className="pilot-onboarding-kicker">全新空白安装 · 第 1 步 / 共 2 步</span>
-            <h1>安装 Compute Pilot 服务端</h1>
-            <p className="pilot-subtle">
-              Compute Pilot 客户端是纯轻量外壳，不随包内置服务端。点击下方按钮将直接从官方静态发布索引下载服务端、校验字节大小与 SHA-256 完整性，并落盘到本应用独立的便携数据目录后自动启动。
-            </p>
-
-            <dl className="pilot-onboarding-dl">
-              <dt>官方通道</dt>
-              <dd><span className="pilot-mono-small">{indexUrl}</span></dd>
-              <dt>当前平台</dt>
-              <dd>{serverStatus?.platformKey || 'windows-x86_64'}</dd>
-              <dt>便携落点</dt>
-              <dd>{dataStatus?.dataDir ? `${dataStatus.dataDir}` : '当前应用便携数据目录'}</dd>
-            </dl>
-
-            <div className="pilot-onboarding-actions">
-              <button
-                type="button"
-                className="pilot-btn pilot-btn-primary"
-                disabled={busy}
-                onClick={onInstallServer}
-              >
-                {busy ? '正在从官方索引下载并校验服务端...' : '一键下载并启动服务端'}
-              </button>
-              <button
-                type="button"
-                className="pilot-btn pilot-btn-soft"
-                disabled={busy}
-                onClick={onOpenServerSettings}
-              >
-                数据目录与设置
-              </button>
-            </div>
-
-            <p className="pilot-onboarding-foot">
-              第 2 步：服务端就绪后，首页默认保持零插件状态，你可以前往「场景插件商店」按需一键安装并热加载所需场景插件。
-            </p>
-          </article>
-        </div>
-      </section>
+      <OnboardingView
+        busy={busy}
+        dataStatus={dataStatus}
+        serverStatus={serverStatus}
+        onInstallServer={onInstallServer}
+        onOpenServerSettings={onOpenServerSettings}
+      />
     )
   }
 
   return (
     <section className="pilot-home-page" aria-label="插件中心与实例总览">
       <div className="pilot-shell-container">
-        <header className="pilot-hero-strip">
-          <div className="pilot-hero-info">
-            <h1>场景插件中心</h1>
-            <p className="pilot-subtle">
-              托管服务端 {serverStatus?.runningVersion ? `v${serverStatus.runningVersion}` : ''} · {sourceLabel(serverStatus?.binarySource)}
-              {serverStatus?.httpUrl ? ` · ${serverStatus.httpUrl}` : ''}
-            </p>
-          </div>
+        <HomeHeroStrip
+          phase={phase}
+          busy={busy}
+          serverStatus={serverStatus}
+          onStartServer={onStartServer}
+          onRefresh={onRefresh}
+          onOpenServerSettings={onOpenServerSettings}
+        />
 
-          <div className="pilot-hero-actions">
-            {phase === 'stopped' || phase === 'failed' ? (
-              <button type="button" className="pilot-btn pilot-btn-primary" disabled={busy} onClick={onStartServer}>
-                启动服务端
-              </button>
-            ) : (
-              <button type="button" className="pilot-btn pilot-btn-soft" disabled={busy} onClick={onRefresh}>
-                刷新状态
-              </button>
-            )}
-            <button type="button" className="pilot-btn pilot-btn-soft" onClick={onOpenServerSettings}>
-              服务端管理与更新
-            </button>
-          </div>
-        </header>
-
-        <div className="pilot-home-tabs-row">
-          <div className="reference-settings-toolbar" role="tablist" aria-label="插件视图切换">
-            <div className="reference-settings-tabs">
-              <button
-                type="button"
-                role="tab"
-                className="reference-settings-tab"
-                aria-selected={homeTab === 'installed'}
-                onClick={() => setHomeTab('installed')}
-              >
-                已安装插件 ({pluginList.length})
-              </button>
-              <button
-                type="button"
-                role="tab"
-                className="reference-settings-tab"
-                aria-selected={homeTab === 'store'}
-                onClick={() => openStoreTab(false)}
-              >
-                场景插件商店{storeItems.length > 0 ? ` (${storeItems.length})` : ''}
-              </button>
-            </div>
-          </div>
-
-          {homeTab === 'store' ? (
-            <button
-              type="button"
-              className="pilot-btn pilot-btn-soft"
-              disabled={busy || storeLoading || phase !== 'ready'}
-              onClick={() => openStoreTab(true)}
-            >
-              {storeLoading ? '正在拉取静态目录...' : '刷新商店目录'}
-            </button>
-          ) : null}
-        </div>
+        <HomeTabToolbar
+          homeTab={homeTab}
+          pluginCount={pluginList.length}
+          storeCount={storeItems.length}
+          phase={phase}
+          busy={busy}
+          storeLoading={storeLoading}
+          onSelectInstalled={() => setHomeTab('installed')}
+          onSelectStore={() => openStoreTab(false)}
+          onRefreshStore={() => openStoreTab(true)}
+        />
 
         {homeTab === 'installed' ? (
-          <>
-            <section className="pilot-section">
-              <div className="pilot-section-head">
-                <h2>已安装场景插件</h2>
-                <span className="pilot-subtle">点击进入对应场景的一站式工作台</span>
-              </div>
-              {pluginList.length === 0 ? (
-                <div className="pilot-empty-surface pilot-empty-cta">
-                  <span>暂无已安装的场景插件，可从官方静态索引仓一键下载并热加载。</span>
-                  <button
-                    type="button"
-                    className="pilot-btn pilot-btn-primary"
-                    disabled={phase !== 'ready'}
-                    onClick={() => openStoreTab(true)}
-                  >
-                    前往场景插件商店
-                  </button>
-                </div>
-              ) : (
-                <div className="pilot-plugin-grid">
-                  {pluginList.map(plugin => (
-                    <PluginCard
-                      key={plugin.id}
-                      plugin={plugin}
-                      activeCount={countForPlugin(plugin.id)}
-                      onOpen={onOpenPlugin}
-                    />
-                  ))}
-                </div>
-              )}
-            </section>
-
-            {(instances.length > 0 || phase !== 'ready') ? (
-              <section className="pilot-section">
-                <div className="pilot-section-head">
-                  <h2>活跃实例总览</h2>
-                  <span className="pilot-subtle">跨插件汇总当前正在运行的远端算力实例</span>
-                </div>
-
-                {instances.length === 0 ? (
-                  <div className="pilot-empty-surface">
-                    {phase === 'stopped'
-                      ? 'compute-pilotd 服务端当前已停止，请先点击右上角「启动服务端」。'
-                      : '正在连接托管服务端 compute-pilotd...'}
-                  </div>
-                ) : (
-                  <div className="pilot-instance-list">
-                    {instances.map(inst => (
-                      <InstanceCard
-                        key={`${inst.plugin_id}:${inst.id}`}
-                        inst={inst}
-                        busy={busy}
-                        onOpenExternal={onOpenExternal}
-                        onStop={onStopInstance}
-                      />
-                    ))}
-                  </div>
-                )}
-              </section>
-            ) : null}
-          </>
+          <InstalledPluginsView
+            phase={phase}
+            busy={busy}
+            pluginList={pluginList}
+            instances={instances}
+            onOpenPlugin={onOpenPlugin}
+            onOpenStore={() => openStoreTab(true)}
+            onOpenExternal={onOpenExternal}
+            onStopInstance={onStopInstance}
+          />
         ) : (
-          <section className="pilot-section">
-            <div className="pilot-section-head">
-              <h2>官方场景插件商店</h2>
-              <span className="pilot-subtle">
-                {storeCatalog?.index_url
-                  ? `索引源：${storeCatalog.index_url}`
-                  : '由 compute-pilotd 直读静态索引，校验字节数与 SHA-256 后自动热加载'}
-              </span>
-            </div>
-
-            {phase !== 'ready' ? (
-              <div className="pilot-empty-surface">请先启动 compute-pilotd 服务端，再浏览或安装场景插件。</div>
-            ) : storeLoading && storeItems.length === 0 ? (
-              <div className="pilot-empty-surface">正在读取官方插件静态索引...</div>
-            ) : storeItems.length === 0 ? (
-              <div className="pilot-empty-surface">当前静态索引中暂无可用插件，可点击右上角「刷新商店目录」重试。</div>
-            ) : (
-              <div className="pilot-plugin-grid">
-                {storeItems.map(item => (
-                  <StorePluginCard
-                    key={item.id}
-                    item={item}
-                    installedPlugin={pluginById.get(item.id)}
-                    installing={installingPluginId === item.id}
-                    disabled={busy || Boolean(installingPluginId)}
-                    onInstall={onInstallStorePlugin}
-                    onOpen={onOpenPlugin}
-                  />
-                ))}
-              </div>
-            )}
-          </section>
+          <StoreCatalogView
+            phase={phase}
+            busy={busy}
+            storeCatalog={storeCatalog}
+            storeLoading={storeLoading}
+            storeItems={storeItems}
+            pluginById={pluginById}
+            installingPluginId={installingPluginId}
+            onInstallStorePlugin={onInstallStorePlugin}
+            onOpenPlugin={onOpenPlugin}
+          />
         )}
       </div>
     </section>

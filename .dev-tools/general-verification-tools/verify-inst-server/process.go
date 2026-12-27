@@ -25,6 +25,7 @@ const (
 	defaultReadyTimeout = 30 * time.Second
 	defaultStopTimeout  = 8 * time.Second
 	readyPollInterval   = 50 * time.Millisecond
+	healthProbeTimeout  = 2 * time.Second
 )
 
 var readyLinePattern = regexp.MustCompile(`\[compute-pilotd\] READY listen=(\S+)`)
@@ -112,7 +113,7 @@ func buildBinaries(ctx context.Context, repoRoot, binDir string) (builtBinaries,
 	}{
 		{label: "compute-pilotd", dir: repoRoot, out: bins.Server, pkg: "./cmd/compute-pilotd"},
 		{label: "compute-pilot", dir: repoRoot, out: bins.CLI, pkg: "./cmd/compute-pilot"},
-		{label: "eucli-testdata", dir: filepath.Join(repoRoot, ".dev-tools"), out: bins.Testdata, pkg: "./eucli-testdata"},
+		{label: "eucli-testdata", dir: filepath.Join(repoRoot, ".dev-tools"), out: bins.Testdata, pkg: "./cmd/eucli-testdata"},
 	}
 	for _, step := range steps {
 		cmd := exec.CommandContext(ctx, "go", "build", "-o", step.out, step.pkg)
@@ -263,7 +264,7 @@ func parseReadyAddr(logText string) (string, bool) {
 
 func waitDaemonReady(ctx context.Context, h *daemonHandle, timeout time.Duration) (string, error) {
 	deadline := time.Now().Add(timeout)
-	probeCli := &http.Client{Timeout: 2 * time.Second}
+	probeCli := &http.Client{Timeout: healthProbeTimeout}
 	defer probeCli.CloseIdleConnections()
 
 	for {

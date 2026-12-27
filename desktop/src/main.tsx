@@ -54,6 +54,46 @@ type ToastNotice = {
   tone: 'success' | 'error'
 }
 
+function resolveServerVersion(
+  instancesState: InstancesResponse | null,
+  serverStatus: ManagedServerStatus | null,
+  client: DirectClient | null,
+): string {
+  return (
+    instancesState?.server_version ||
+    serverStatus?.runningVersion ||
+    client?.endpoint()?.serverVersion ||
+    ''
+  )
+}
+
+function AppToast({ toast, onDismiss }: { toast: ToastNotice | null; onDismiss: () => void }) {
+  if (!toast) return null
+  const isError = toast.tone === 'error'
+  return (
+    <div
+      key={toast.id}
+      className={`pilot-toast pilot-toast-${toast.tone}`}
+      role={isError ? 'alert' : 'status'}
+      aria-live={isError ? 'assertive' : 'polite'}
+      onAnimationEnd={event => {
+        if (event.animationName === 'pilot-toast-life') onDismiss()
+      }}
+    >
+      <span className="pilot-toast-dot" aria-hidden="true" />
+      <span className="pilot-toast-text">{toast.text}</span>
+      <button
+        type="button"
+        className="pilot-toast-close"
+        aria-label="关闭提示"
+        onClick={onDismiss}
+      >
+        ×
+      </button>
+    </div>
+  )
+}
+
 function App() {
   const [page, setPage] = React.useState<AppPage>({ view: 'home' })
   const [pluginReloadNonce, setPluginReloadNonce] = React.useState(0)
@@ -551,11 +591,75 @@ function App() {
     setPage({ view: 'plugin', plugin })
   }, [])
 
-  const serverVersion =
-    instancesState?.server_version ||
-    serverStatus?.runningVersion ||
-    client?.endpoint()?.serverVersion ||
-    ''
+  const serverVersion = resolveServerVersion(instancesState, serverStatus, client)
+  const reloadPluginHandler =
+    page.view === 'plugin' ? () => setPluginReloadNonce(n => n + 1) : undefined
+
+  const renderContent = () => {
+    if (page.view === 'home') {
+      return (
+        <HomePage
+          phase={phase}
+          busy={busy}
+          dataStatus={dataStatus}
+          serverStatus={serverStatus}
+          plugins={plugins}
+          instancesState={instancesState}
+          storeCatalog={storeCatalog}
+          storeLoading={storeLoading}
+          installingPluginId={installingPluginId}
+          onOpenPlugin={openPlugin}
+          onOpenExternal={url => void openExternalUrl(url).catch(() => {})}
+          onStopInstance={(pid, id) => void handleStopInstance(pid, id)}
+          onInstallServer={() => void handleDownloadUpdate()}
+          onStartServer={() => void handleStartServer()}
+          onStopServer={() => void handleStopServer()}
+          onRestartServer={() => void connect({ restartBackend: true })}
+          onOpenServerSettings={() => setPage({ view: 'settings', initialTab: 'server' })}
+          onRefresh={() => void handleRefresh()}
+          onLoadStoreCatalog={() => void handleLoadStoreCatalog()}
+          onInstallStorePlugin={id => void handleInstallStorePlugin(id)}
+        />
+      )
+    }
+    if (page.view === 'plugin') {
+      return (
+        <PluginHostPage
+          plugin={page.plugin}
+          endpoint={client?.endpoint() || null}
+          reloadNonce={pluginReloadNonce}
+          onBack={() => setPage({ view: 'home' })}
+        />
+      )
+    }
+    return (
+      <SettingsPage
+        key={page.initialTab || 'server'}
+        initialTab={page.initialTab}
+        launchInfo={launchInfo}
+        initialCommand={initialCommand}
+        runtimeCommand={runtimeCommand}
+        dataStatus={dataStatus}
+        serverStatus={serverStatus}
+        updateCheck={updateCheck}
+        serverAccess={serverAccess}
+        health={health}
+        recentLogs={recentLogs}
+        phase={phase}
+        busy={busy}
+        onCheckUpdate={() => void handleCheckUpdate()}
+        onDownloadUpdate={() => void handleDownloadUpdate()}
+        onClearManagedBinary={() => void handleClearManagedBinary()}
+        onStartServer={() => void handleStartServer()}
+        onStopServer={() => void handleStopServer()}
+        onRestartBackend={() => void connect({ restartBackend: true })}
+        onRotateServerApiKey={() => void handleRotateServerApiKey()}
+        onNotify={(text, tone) => setNotice(text, tone)}
+        onPickDataDir={() => void handlePickDataDir()}
+        onResetDataDir={() => void handleResetDataDir()}
+      />
+    )
+  }
 
   return (
     <main className="reference-app" data-backend-phase={phase}>
@@ -567,7 +671,7 @@ function App() {
         activeInstanceCount={instancesState?.active_count || 0}
         onBack={() => setPage({ view: 'home' })}
         onOpenSettings={() => setPage({ view: 'settings', initialTab: 'server' })}
-        onReloadPlugin={page.view === 'plugin' ? () => setPluginReloadNonce(n => n + 1) : undefined}
+        onReloadPlugin={reloadPluginHandler}
         onStartDragging={() => currentAppWindow()?.startDragging()}
         windowActions={{
           minimize: () => currentAppWindow()?.minimize(),
@@ -577,87 +681,10 @@ function App() {
       />
 
       <div className="reference-content" data-area="content">
-        {page.view === 'home' ? (
-          <HomePage
-            phase={phase}
-            busy={busy}
-            dataStatus={dataStatus}
-            serverStatus={serverStatus}
-            plugins={plugins}
-            instancesState={instancesState}
-            storeCatalog={storeCatalog}
-            storeLoading={storeLoading}
-            installingPluginId={installingPluginId}
-            onOpenPlugin={openPlugin}
-            onOpenExternal={url => void openExternalUrl(url).catch(() => {})}
-            onStopInstance={(pid, id) => void handleStopInstance(pid, id)}
-            onInstallServer={() => void handleDownloadUpdate()}
-            onStartServer={() => void handleStartServer()}
-            onStopServer={() => void handleStopServer()}
-            onRestartServer={() => void connect({ restartBackend: true })}
-            onOpenServerSettings={() => setPage({ view: 'settings', initialTab: 'server' })}
-            onRefresh={() => void handleRefresh()}
-            onLoadStoreCatalog={() => void handleLoadStoreCatalog()}
-            onInstallStorePlugin={id => void handleInstallStorePlugin(id)}
-          />
-        ) : page.view === 'plugin' ? (
-          <PluginHostPage
-            plugin={page.plugin}
-            endpoint={client?.endpoint() || null}
-            reloadNonce={pluginReloadNonce}
-            onBack={() => setPage({ view: 'home' })}
-          />
-        ) : (
-          <SettingsPage
-            key={page.initialTab || 'server'}
-            initialTab={page.initialTab}
-            launchInfo={launchInfo}
-            initialCommand={initialCommand}
-            runtimeCommand={runtimeCommand}
-            dataStatus={dataStatus}
-            serverStatus={serverStatus}
-            updateCheck={updateCheck}
-            serverAccess={serverAccess}
-            health={health}
-            recentLogs={recentLogs}
-            phase={phase}
-            busy={busy}
-            onCheckUpdate={handleCheckUpdate}
-            onDownloadUpdate={handleDownloadUpdate}
-            onClearManagedBinary={handleClearManagedBinary}
-            onStartServer={handleStartServer}
-            onStopServer={handleStopServer}
-            onRestartBackend={() => connect({ restartBackend: true })}
-            onRotateServerApiKey={handleRotateServerApiKey}
-            onNotify={(text, tone) => setNotice(text, tone)}
-            onPickDataDir={handlePickDataDir}
-            onResetDataDir={handleResetDataDir}
-          />
-        )}
+        {renderContent()}
       </div>
 
-      {toast ? (
-        <div
-          key={toast.id}
-          className={`pilot-toast pilot-toast-${toast.tone}`}
-          role={toast.tone === 'error' ? 'alert' : 'status'}
-          aria-live={toast.tone === 'error' ? 'assertive' : 'polite'}
-          onAnimationEnd={event => {
-            if (event.animationName === 'pilot-toast-life') setToast(null)
-          }}
-        >
-          <span className="pilot-toast-dot" aria-hidden="true" />
-          <span className="pilot-toast-text">{toast.text}</span>
-          <button
-            type="button"
-            className="pilot-toast-close"
-            aria-label="关闭提示"
-            onClick={() => setToast(null)}
-          >
-            ×
-          </button>
-        </div>
-      ) : null}
+      <AppToast toast={toast} onDismiss={() => setToast(null)} />
     </main>
   )
 }

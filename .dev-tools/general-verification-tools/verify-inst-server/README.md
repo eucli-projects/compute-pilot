@@ -7,7 +7,7 @@
 ## 核验闭环
 
 1. **真实二进制与版本一致**：临时编译 `compute-pilotd`、`compute-pilot` 与 `eucli-testdata`，核对 `--version` 与 `cmd/compute-pilot/release.json` 一致。
-2. **确定性数据铺设**：调用 [eucli-testdata](../../eucli-testdata/README.md) 分别向独立临时目录铺设 Alpha（`multi-plugin-catalog`）与 Beta（`baseline-ready`），断言生成独立密钥与受管清单。
+2. **确定性数据铺设**：调用 [`cmd/eucli-testdata`](../../cmd/eucli-testdata/README.md) 分别向独立临时目录铺设 Alpha（`multi-plugin-catalog`）与 Beta（`baseline-ready`），断言生成独立密钥与受管清单。
 3. **Alpha 冷启动与 HTTP 核验**：拉起真实 `compute-pilotd`，等待 `[compute-pilotd] READY` 并校验 `/api/health`、`401` 鉴权边界、离线 `file://` `/api/store/catalog`（零外网访问）、`/api/outputs/*` 样例下载与非法路径 `400` 拦截。
 4. **真实 CLI 端到端与持久化重启**：在独立 CLI 数据目录执行 `config set` / `config show`（校验不回显明文密钥）/`ping` / `plugins` / `status` / `guide`；随后触发 `POST /api/server/access/rotate` 轮换密钥，验证旧密钥立即失效（CLI 退出码 `4`）、重启 `compute-pilotd` 后新密钥依然生效。
 5. **双实例并发隔离与端口冲突拒绝**：同时拉起 Beta 实例，验证双实例端口与配置文件完全独立、跨实例密钥互相返回 `401`；再尝试占用 Alpha 端口启动第三实例，断言显式非零退出且绝不误报 `READY`。
@@ -19,13 +19,10 @@
 # 直接执行底层原子
 go -C .dev-tools run ./general-verification-tools/verify-inst-server -root ..
 
-# 通过 eucli-run 执行本机实机验收或云端路由
-eucli-run run compute-pilot atom-inst-server
-eucli-run run compute-pilot verify-instances-local
-eucli-run run compute-pilot verify-instances
+# 通过纯 Go 跨平台动作编排器执行
+go -C .dev-tools run ./cmd/run-actions --root .. atom-inst-server
+go -C .dev-tools run ./cmd/run-actions --root .. verify-instances-local
 ```
-
-Linux / macOS 可使用 `./.dev-tools/run-action.sh verify-instances-local`。
 
 ## 参数
 
@@ -40,5 +37,3 @@ Linux / macOS 可使用 `./.dev-tools/run-action.sh verify-instances-local`。
 ```powershell
 go -C .dev-tools test -count=1 -race ./general-verification-tools/verify-inst-server/...
 ```
-
-<!-- edm-dep: .dev-tools/general-verification-tools/verify-inst-server/verifier.go @ 4bc83d466c46 -->

@@ -12,8 +12,8 @@ type stubPlugin struct{ id string }
 func (s *stubPlugin) Manifest() PluginManifest {
 	return PluginManifest{Name: s.id, Type: "stub", Version: "1.0.0"}
 }
-func (s *stubPlugin) Init(context.Context, HostContext) error       { return nil }
-func (s *stubPlugin) Instances() []protocol.InstanceSummary         { return nil }
+func (s *stubPlugin) Init(context.Context, HostContext) error { return nil }
+func (s *stubPlugin) Instances() []protocol.InstanceSummary   { return nil }
 func (s *stubPlugin) Start(context.Context, protocol.StartRequest) (protocol.InstanceSummary, error) {
 	return protocol.InstanceSummary{ID: "inst-1", PluginID: s.id, State: protocol.StateReady}, nil
 }

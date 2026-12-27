@@ -84,7 +84,9 @@ func (b *blockingLifecycleBackend) PluginHTTPHandler(id string) http.Handler {
 	}
 	return nil
 }
-func (b *blockingLifecycleBackend) PluginUIAssets(id string) (fs.FS, string, bool) { return nil, "", false }
+func (b *blockingLifecycleBackend) PluginUIAssets(id string) (fs.FS, string, bool) {
+	return nil, "", false
+}
 func (b *blockingLifecycleBackend) StoreCatalog(ctx context.Context, overrideURL string) (store.CatalogResponse, error) {
 	return store.CatalogResponse{}, nil
 }

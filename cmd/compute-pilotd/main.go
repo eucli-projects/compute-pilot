@@ -22,6 +22,8 @@ import (
 	"compute-pilot/internal/protocol"
 )
 
+const serverShutdownTimeout = 20 * time.Second
+
 func buildRegistry() (*plugin.Registry, error) {
 	// Pure domain-blind microkernel: concrete scenario plugins are distributed and loaded
 	// independently as out-of-process packages under <dataDir>/installed-plugins/.
@@ -210,7 +212,7 @@ func main() {
 		log.Fatalf("[compute-pilotd] server error: %v", serveErr)
 	}
 
-	shutCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	shutCtx, cancel := context.WithTimeout(context.Background(), serverShutdownTimeout)
 	defer cancel()
 	_ = httpSrv.Shutdown(shutCtx)
 	_ = host.Shutdown(shutCtx)
