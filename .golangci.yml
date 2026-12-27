@@ -1,4 +1,4 @@
-# compute-pilot 广义 Lint 配置（Go）：对齐 HYP《通用 Lint 规则基线》（20261210184440988）。
+# compute-pilot Go 静态检查与架构边界配置（golangci-lint v2）。
 version: "2"
 
 linters:
@@ -16,6 +16,7 @@ linters:
     - misspell
     - nestif
     - gocognit
+    - depguard
     - forbidigo
 
   settings:
@@ -33,10 +34,30 @@ linters:
       min-complexity: 6
     gocognit:
       min-complexity: 35
+    depguard:
+      rules:
+        isolate-devtools:
+          list-mode: lax
+          files:
+            - "$all"
+          deny:
+            - pkg: "compute-pilot-devtools"
+              desc: "产品源码禁止导入 .dev-tools 开发治理模块"
+        isolate-thin-cli-from-server:
+          list-mode: lax
+          files:
+            - "**/cmd/compute-pilot/**"
+          deny:
+            - pkg: "compute-pilot/internal/core"
+              desc: "薄客户端 CLI 严禁直接导入服务端内核 internal/core，须仅通过 HTTP/protocol 通信"
+            - pkg: "compute-pilot/internal/plugin"
+              desc: "薄客户端 CLI 严禁直接导入插件宿主 internal/plugin，须仅通过服务端 API 通信"
+            - pkg: "compute-pilot/internal/store"
+              desc: "薄客户端 CLI 严禁直接导入插件商店 internal/store，须仅通过服务端 API 通信"
     forbidigo:
       forbid:
         - pattern: '^time\.Sleep$'
-          msg: "禁止在生产代码直接调用 time.Sleep 掩盖时序问题（见《禁止用延迟与定时掩盖时序问题》）；请改用事件通知、状态流转或可取消的 context + time.NewTimer"
+          msg: "禁止在生产代码直接调用 time.Sleep 掩盖时序问题；请改用事件通知、状态流转或可取消的 context + time.NewTimer"
 
   exclusions:
     rules:
@@ -46,3 +67,7 @@ linters:
           - nestif
           - forbidigo
           - errcheck
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

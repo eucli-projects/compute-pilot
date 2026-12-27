@@ -11,7 +11,10 @@ import (
 	"time"
 )
 
-const apiKeyHeader = "X-API-Key"
+const (
+	apiKeyHeader        = "X-API-Key"
+	probeRequestTimeout = 15 * time.Second
+)
 
 type probeClient struct {
 	httpCli *http.Client
@@ -20,7 +23,7 @@ type probeClient struct {
 func newProbeClient() *probeClient {
 	return &probeClient{
 		httpCli: &http.Client{
-			Timeout: 15 * time.Second,
+			Timeout: probeRequestTimeout,
 			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 				return http.ErrUseLastResponse
 			},

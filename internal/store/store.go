@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -19,7 +20,13 @@ import (
 	"compute-pilot/internal/plugin"
 )
 
-const DefaultPluginIndexURL = "https://raw.githubusercontent.com/eucli-projects/compute-pilot-plugins/main/catalog.json"
+const (
+	DefaultPluginIndexURL      = "https://raw.githubusercontent.com/eucli-projects/compute-pilot-plugins/main/catalog.json"
+	storeDialTimeout           = 15 * time.Second
+	storeTLSHandshakeTimeout   = 15 * time.Second
+	storeResponseHeaderTimeout = 30 * time.Second
+	storeCatalogFetchTimeout   = 30 * time.Second
+)
 
 type PlatformArtifact struct {
 	FileName   string `json:"fileName,omitempty"`
@@ -74,11 +81,20 @@ func NewClient(indexURL, installedDir string) *Client {
 	if u == "" {
 		u = DefaultPluginIndexURL
 	}
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout: storeDialTimeout,
+		}).DialContext,
+		TLSHandshakeTimeout:   storeTLSHandshakeTimeout,
+		ResponseHeaderTimeout: storeResponseHeaderTimeout,
+	}
 	return &Client{
 		indexURL:     u,
 		installedDir: installedDir,
 		httpCli: &http.Client{
-			Timeout: 5 * time.Minute,
+			Timeout:   0,
+			Transport: transport,
 		},
 	}
 }
@@ -213,7 +229,13 @@ func (c *Client) readText(ctx context.Context, rawURL string) ([]byte, error) {
 	if local, ok := decodeFileURL(rawURL); ok {
 		return os.ReadFile(local)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	reqCtx := ctx
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		reqCtx, cancel = context.WithTimeout(ctx, storeCatalogFetchTimeout)
+		defer cancel()
+	}
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, err
 	}

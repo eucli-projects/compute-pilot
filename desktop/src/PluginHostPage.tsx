@@ -1,4 +1,3 @@
-import * as React from 'react'
 import type { PilotEndpointInfo, PluginSummary } from './types'
 
 type PluginHostPageProps = {

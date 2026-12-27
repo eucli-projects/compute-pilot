@@ -23,7 +23,13 @@ import (
 	"compute-pilot/internal/protocol"
 )
 
-const ExternalProtocolVersion = 1
+const (
+	ExternalProtocolVersion = 1
+	pluginStartupTimeout    = protocol.ShortControlTimeout
+	pluginInstancesTimeout  = 5 * time.Second
+	pluginShutdownTimeout   = 5 * time.Second
+	pluginExitGraceTimeout  = 3 * time.Second
+)
 
 // ExternalPackageManifest is stored in plugin.json inside each installed external plugin folder.
 type ExternalPackageManifest struct {
@@ -131,19 +137,19 @@ type ExternalPlugin struct {
 	wfDir      string
 	options    map[string]any
 
-	mu        sync.RWMutex
-	manifest  PluginManifest
-	hasUI     bool
-	baseURL   string
-	token     string
-	cmd       *exec.Cmd
-	stdin     io.WriteCloser
-	cancel    context.CancelFunc
-	httpCli   *http.Client
-	apiProxy  http.Handler
-	uiProxy   http.Handler
-	host      HostContext
-	exitCh    chan struct{}
+	mu       sync.RWMutex
+	manifest PluginManifest
+	hasUI    bool
+	baseURL  string
+	token    string
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	cancel   context.CancelFunc
+	httpCli  *http.Client
+	apiProxy http.Handler
+	uiProxy  http.Handler
+	host     HostContext
+	exitCh   chan struct{}
 }
 
 type readyHandshake struct {
@@ -218,7 +224,7 @@ func (p *ExternalPlugin) awaitReadyHandshake(ctx context.Context, stdout io.Read
 		errCh <- fmt.Errorf("external plugin %s exited before ready handshake", p.id)
 	}()
 
-	waitCtx, waitCancel := context.WithTimeout(ctx, 15*time.Second)
+	waitCtx, waitCancel := context.WithTimeout(ctx, pluginStartupTimeout)
 	defer waitCancel()
 	select {
 	case hs := <-hsCh:
@@ -454,7 +460,7 @@ func (p *ExternalPlugin) callJSON(ctx context.Context, method, path string, in a
 }
 
 func (p *ExternalPlugin) Instances() []protocol.InstanceSummary {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), pluginInstancesTimeout)
 	defer cancel()
 	var list []protocol.InstanceSummary
 	if err := p.callJSON(ctx, http.MethodGet, "/_plugin/instances", nil, &list); err != nil {
@@ -506,7 +512,7 @@ func (p *ExternalPlugin) Shutdown(ctx context.Context) error {
 	baseURL := p.baseURL
 	p.mu.RUnlock()
 	if baseURL != "" {
-		sCtx, sCancel := context.WithTimeout(ctx, 5*time.Second)
+		sCtx, sCancel := context.WithTimeout(ctx, pluginShutdownTimeout)
 		_ = p.callJSON(sCtx, http.MethodPost, "/_plugin/shutdown", map[string]any{}, nil)
 		sCancel()
 	}
@@ -519,7 +525,7 @@ func (p *ExternalPlugin) Shutdown(ctx context.Context) error {
 	if exitCh != nil {
 		select {
 		case <-exitCh:
-		case <-time.After(3 * time.Second):
+		case <-time.After(pluginExitGraceTimeout):
 		}
 	}
 	return nil
