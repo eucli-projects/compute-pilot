@@ -44,5 +44,5 @@ eucli-run run compute-pilot ci-logs-sync           # 增量拉取最近 100 次�
 - **Desktop Verify**：版本一致性校验、TypeScript 类型检查与严格类型感知 ESLint、桌面构建/单元/属性测试、`verify-app-lint` 自测，以及 Windows 平台桌面三项静态检查与 Rust 桌面壳单测。
 - **Build Go**：交叉构建并上传 `windows-x86_64`、`linux-x86_64`、`linux-aarch64` 三平台的 `compute-pilot` 与 `compute-pilotd` 二进制产物。
 
-<!-- edm-dep: eucli-run.json @ b8ad15a745c3 -->
+<!-- edm-dep: eucli-run.json @ e15dc17fd35e -->
 <!-- edm-dep: .github/workflows/ci.yml @ 9f67bfafb79c -->
