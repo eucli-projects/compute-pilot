@@ -2,7 +2,7 @@
 
 # `.dev-tools`：开发工具、纯 Go 治理底座与分支适配器
 
-本目录与产品源码及正式发版链路物理隔离。通用测试与治理底座对齐 `eucli-test-base@0.8.0`（纯标准库 Go 模块 `compute-pilot-devtools`，零第三方依赖），应用专属桌面端静态检查插槽与服务端/CLI 实机隔离验收原子挂载在同一隔离区内协同工作。
+本目录与产品源码及正式发版链路物理隔离。通用测试与治理底座对齐 `eucli-test-base@0.11.1`（纯标准库 Go 模块 `compute-pilot-devtools`，零第三方依赖），应用专属桌面端静态检查插槽与服务端/CLI 实机隔离验收原子挂载在同一隔离区内协同工作。
 
 ## 目录导航
 
@@ -10,8 +10,9 @@
 | --- | --- | --- |
 | `adapter.toml`（契约 4） | 声明开分支时由 `desktop/launch/launch.example.json` 渲染分支专属 `desktop/launch/launch.local.json` | 调整多分支隔离配置模板时 |
 | [common/](common/README.md) | 零依赖纯 Go 公共底座（自隔离会话、进程树、造数引擎、CI 路由、跨平台动作编排、预览与占位原语） | 新增或扩展验证原子与业务造数主题时 |
-| [cmd/run-actions/](cmd/run-actions/README.md) | 跨平台读取仓根 `eucli-run.json` 顺序编排薄封装动作（Windows / Linux / macOS 通用） | 本地或云端 CI 触发组合验证入口时 |
-| [cmd/ci-route/](cmd/ci-route/README.md) | 将 `verify-all` / `verify-instances` 默认路由到云端 CI 并保留 `*-local` 离线兜底 | 理解或排查云端验证路由与防递归守卫时 |
+| [cmd/run-actions/](cmd/run-actions/README.md) | 跨平台读取仓根 `eucli-run.json` 顺序或有界并行编排薄封装动作（Windows / Linux / macOS 通用） | 本地或云端 CI 触发组合验证入口时 |
+| [cmd/ci-route/](cmd/ci-route/README.md) | 将 `verify-all` / `verify-instances` 默认路由到云端 CI（结束后自动归档日志）并保留 `*-local` 离线兜底 | 理解或排查云端验证路由与防递归守卫时 |
+| [cmd/ci-logs/](cmd/ci-logs/README.md) | 云端测试与发版运行日志本机 100 次滚动归档工具（`ci-logs-sync`） | 增量补拉最近 100 次云端日志与汇总索引用于定期复盘时 |
 | [cmd/eucli-testdata/](cmd/eucli-testdata/README.md) | 确定性测试数据生成器（`list` / `generate` / `seed` / `clean`，支持 `baseline-ready`、`multi-plugin-catalog`、`stress` 等预设） | 外部目录注入确定性隔离 `compute-pilotd` / CLI 数据时 |
 | [cmd/verify-doc-check/](cmd/verify-doc-check/README.md) | `edm` 严格一跳文档体检原子与双项负向反证 | 验证文档树零死链、一跳直达与依赖锚点时 |
 | [cmd/verify-secret-scan/](cmd/verify-secret-scan/README.md) | `gitleaks` 三模式脱敏密钥扫描原子与陷阱反证 | 验证工作区、暂存区与全历史零凭据泄露时 |
@@ -21,7 +22,7 @@
 | [cmd/verify-timeout-baseline/](cmd/verify-timeout-baseline/README.md) | 全仓 Go 与 JS/TS 一刀切硬编码超时基线（`AP-01`） | 拦截裸写硬编码超时字面量时 |
 | [cmd/verify-test-system/](cmd/verify-test-system/README.md) | 测试与治理体系合规元自检原子（含 `SIZE-01`、`CI-01/02`、`ISO-01/02/03`、`TPL-01`） | 校验仓库测试与治理体系合规性时 |
 | [cmd/verify-isolation/](cmd/verify-isolation/README.md) | 底座自隔离会话、并发、锁/端口冲突与孙进程树清零验收原子 | 校验隔离底座与零污染承诺时 |
-| [cmd/verify-testdata/](cmd/verify-testdata/README.md) | 造数确定性指纹、防重追加、路径守卫与安全清理验收原子 | 校验测试数据生成器全生命周期契约时 |
+| [cmd/verify-testdata/](cmd/verify-testdata/README.md) | 造数目录与确定性/增量/守卫/回收验收及模板基线定制引导原子（含 `--static` 快检与 `--json`） | 校验测试数据生成器契约并在快检/全检中核验造数目录时 |
 | [cmd/verify-repro-build/](cmd/verify-repro-build/README.md) | 双目录独立缓存逐字节 SHA-256 可复现构建验收原子（核验 `compute-pilot` 与 `compute-pilotd` 双二进制） | 校验构建可复现性与工作区零污染时 |
 | [cmd/verify-benchmark/](cmd/verify-benchmark/README.md) | 预热多轮中位数/P95 与基线回归性能验收原子 | 验证绝对耗时上限或防止性能退化时 |
 | [general-verification-tools/](general-verification-tools/README.md) | 应用专属验证插件原子：桌面端静态检查插槽（`verify-app-lint`）与服务端/CLI 隔离实机验收（`verify-inst-server`） | 执行桌面端静态/Rust 单测或真实服务端/CLI 端到端验收时 |
