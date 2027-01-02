@@ -17,7 +17,7 @@
 ## 场景速查（先用现成工具，不另起炉灶）
 
 - **快速本地自检**：统一走仓根 `eucli-run.json` 动作（`verify-fast` = `verify-static` + `verify-unit`；跨平台也可直调 `go -C .dev-tools run ./cmd/run-actions --root .. verify-fast`）。
-- **重型实机与全量验收**：`verify-instances` / `verify-all` 默认经 [`cmd/ci-route`](.dev-tools/cmd/ci-route/README.md) 接管或触发双平台云端 CI；离线或本机兜底跑 `verify-instances-local` / `verify-all-local`。
+- **重型实机与全量验收**：`verify-instances` / `verify-all` 默认经 [`cmd/ci-route`](.dev-tools/cmd/ci-route/README.md) 接管或触发双平台云端 CI（跑完自动归档当次日志）；定期复盘可用 [`cmd/ci-logs`](.dev-tools/cmd/ci-logs/README.md)（动作 `ci-logs-sync`）增量同步最近 100 次云端日志；离线或本机兜底跑 `verify-instances-local` / `verify-all-local`。
 - **桌面端静态检查与 Rust 单测**：直调 [`verify-app-lint`](.dev-tools/general-verification-tools/verify-app-lint/README.md)（自动还原 `desktop/src-tauri/gen/schemas/` 并规避 Windows `MAX_PATH`）；Go 静态门禁统一由 [`cmd/verify-static-lint`](.dev-tools/cmd/verify-static-lint/README.md) 覆盖。
 - **离线测试数据铺设与真机隔离验收**：用 [`cmd/eucli-testdata`](.dev-tools/cmd/eucli-testdata/README.md) 向独立目录确定性铺设 `baseline-ready` / `multi-plugin-catalog` 配置与离线目录（`testdata-list`），用 [`verify-inst-server`](.dev-tools/general-verification-tools/verify-inst-server/README.md) 一键完成真实 `compute-pilotd` / `compute-pilot` 跨平台隔离闭环核验。
 - **开发场景插件 / 多实例调试桌面端**：先查 [单一插件契约与外置协议（v1）](docs/plugin-contract.md) 与 [桌面客户端说明](desktop/README.md)（多实例端口隔离见 [desktop/launch](desktop/launch/README.md)，编译输出重定向见 [desktop/dev](desktop/dev/README.md)）。
@@ -45,8 +45,9 @@
 | 工具 / 模块 | 干嘛的 | 什么时候翻阅 |
 | --- | --- | --- |
 | [共享支撑底座 (`common/`)](.dev-tools/common/README.md) | 零依赖公共支撑：自隔离会话、进程树回收、哨兵目录、造数引擎、CI 路由与动作执行器 | 扩展验证原子、业务造数主题或排查隔离原语时 |
-| [跨平台动作执行器 (`run-actions`)](.dev-tools/cmd/run-actions/README.md) | 跨平台读取 `eucli-run.json` 顺序编排薄封装动作，防环并透传退出码 | 本地或云端 CI 调度组合验证动作时 |
-| [云端 CI 路由器 (`ci-route`)](.dev-tools/cmd/ci-route/README.md) | 重型验证默认云端 CI 路由器（防递归、防误推草稿、低频接管，保留 `*-local` 兜底） | 理解或排查 `verify-all` / `verify-instances` 云端路由行为时 |
+| [跨平台动作执行器 (`run-actions`)](.dev-tools/cmd/run-actions/README.md) | 跨平台读取 `eucli-run.json` 顺序或有界并行编排薄封装动作，防环并透传退出码 | 本地或云端 CI 调度组合验证动作时 |
+| [云端 CI 路由器 (`ci-route`)](.dev-tools/cmd/ci-route/README.md) | 重型验证默认云端 CI 路由器（防递归、防误推草稿、低频接管、跑完自动归档日志，保留 `*-local` 兜底） | 理解或排查 `verify-all` / `verify-instances` 云端路由行为时 |
+| [云端日志滚动档案 (`ci-logs`)](.dev-tools/cmd/ci-logs/README.md) | 增量拉取最近 100 次云端测试与发版完整日志、作业耗时与汇总索引（`ci-logs-sync`） | 定期复盘云端耗时瓶颈、偶发抖动与历史失败根因时 |
 | [测试数据生成器 (`eucli-testdata`)](.dev-tools/cmd/eucli-testdata/README.md) | 确定性测试数据生成器（`list` / `generate` / `seed` / `clean`，支持 `baseline-ready` 与 `multi-plugin-catalog` 及安全守卫） | 铺设隔离 `compute-pilotd` / CLI 调试与验证数据时 |
 
 ### 四、自动化验证原子（[应用专属验证插件](.dev-tools/general-verification-tools/README.md)）
@@ -63,7 +64,7 @@
 | [测试体系元自检 (`verify-test-system`)](.dev-tools/cmd/verify-test-system/README.md) | 测试与治理体系全量合规元自检 | `SIZE-01`（单文件行数上限）、`CI-01/02`、`ISO-01/02/03`、`TPL-01`、`DOC-*` 与洁净度 |
 | [服务端与 CLI 隔离实机验收 (`verify-inst-server`)](.dev-tools/general-verification-tools/verify-inst-server/README.md) | 真实 `compute-pilotd` 与 `compute-pilot` 跨平台端到端隔离验收 | 现编双二进制、确定性铺数、冷启动鉴权、离线目录、CLI 持久化重启、双实例隔离、端口冲突与零污染 |
 | [隔离底座与进程树自检 (`verify-isolation`)](.dev-tools/cmd/verify-isolation/README.md) | 黑盒验证自隔离底座 5 项硬不变量 | 并发隔离、锁/端口冲突拒绝、参数优先级、孙进程树清零与零污染 |
-| [测试数据端到端验收 (`verify-testdata`)](.dev-tools/cmd/verify-testdata/README.md) | 黑盒验证 `eucli-testdata` 确定性与安全守卫 | 逐字节确定性、防重追加、路径边界守卫、安全清理与零污染 |
+| [测试数据基线与端到端验收 (`verify-testdata`)](.dev-tools/cmd/verify-testdata/README.md) | 校验 `eucli-testdata` 目录与全生命周期确定性契约（含 `--static` 快检与基线提示） | `--static` 目录快检接入 `verify-static-readonly`，逐字节确定性、防重追加、路径边界守卫、安全清理与零污染接入 `verify-instances-local` |
 | [可复现构建验收 (`verify-repro-build`)](.dev-tools/cmd/verify-repro-build/README.md) | 双目录独立缓存逐字节 SHA-256 可复现构建验收 | `compute-pilot` 与 `compute-pilotd` 双二进制确定性编译与探针核验 |
 | [性能基准验收 (`verify-benchmark`)](.dev-tools/cmd/verify-benchmark/README.md) | 预热多轮中位数/P95 与基线回归性能门禁 | 绝对耗时上限与基线退化核验 |
 
@@ -106,4 +107,4 @@
 
 4. **可选本地发布**：分别复用对应领域发布仓 CLI 并通过 `--core <release-workflows>` 指向通用内核（`node <compute-pilot-release-workflows>/bin/cp-release.mjs server ...` / `node <eucli-cli-release-workflows>/bin/cli-release.mjs ...` / `node <fast-window-release-workflows>/bin/fw-release.mjs app ...`；正式发布需提供对应 `GITHUB_TOKEN`，跨仓更新索引时另需 `INDEX_REPO_TOKEN`）。
 
-<!-- edm-dep: eucli-run.json @ b8ad15a745c3 -->
+<!-- edm-dep: eucli-run.json @ e15dc17fd35e -->

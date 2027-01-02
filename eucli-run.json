@@ -1,5 +1,5 @@
 {
-  "$comment": "compute-pilot 根仓库统一动作清单（对齐 eucli-repo-base@0.1.0 + eucli-test-base@0.8.0 纯 Go 底座，挂载桌面端静态检查插槽与真实服务端/CLI 隔离验收；重型验证默认经 ci-route 路由云端 CI 并保留 *-local 本机兜底）。",
+  "$comment": "compute-pilot 根仓库统一动作清单（对齐 eucli-repo-base@0.1.0 + eucli-test-base@0.11.1 纯 Go 底座，挂载桌面端静态检查插槽与真实服务端/CLI 隔离验收；重型验证默认经 ci-route 路由云端 CI 并保留 *-local 本机兜底）。",
   "actions": {
     "doc-check": "edm check --mode source --strict .",
     "secret-scan": "gitleaks dir --config .gitleaks.toml --redact .",
@@ -11,6 +11,7 @@
     "atom-verify-ssot": "go -C .dev-tools run ./cmd/verify-ssot --root ..",
     "atom-verify-lint-baseline": "go -C .dev-tools run ./cmd/verify-lint-baseline --root ..",
     "atom-verify-timeout-baseline": "go -C .dev-tools run ./cmd/verify-timeout-baseline --root ..",
+    "atom-verify-testdata-static": "go -C .dev-tools run ./cmd/verify-testdata --root .. --static",
     "atom-test-system": "go -C .dev-tools run ./cmd/verify-test-system --root ..",
     "atom-version-check": "pnpm --dir desktop run apps:version:check",
     "atom-test-go-race": "go test -count=1 -race ./...",
@@ -33,7 +34,7 @@
     "atom-verify-build-cache": "go -C .dev-tools run ./cmd/verify-build-cache",
     "atom-verify-path-centralization": "go -C .dev-tools run ./cmd/verify-path-centralization",
     "atom-verify-visual-tokens": "go -C .dev-tools run ./cmd/verify-visual-tokens",
-    "verify-static-readonly": "go -C .dev-tools run ./cmd/run-actions --root .. --parallel atom-static-lint atom-secret-scan atom-doc-check atom-verify-ssot atom-verify-lint-baseline atom-verify-timeout-baseline atom-test-system atom-version-check",
+    "verify-static-readonly": "go -C .dev-tools run ./cmd/run-actions --root .. --parallel atom-static-lint atom-secret-scan atom-doc-check atom-verify-ssot atom-verify-lint-baseline atom-verify-timeout-baseline atom-verify-testdata-static atom-test-system atom-version-check",
     "verify-static": "go -C .dev-tools run ./cmd/run-actions --root .. verify-static-readonly atom-app-lint",
     "verify-unit": "go -C .dev-tools run ./cmd/run-actions --root .. atom-test-go-race atom-test-devtools atom-test-rust atom-test-desktop-build atom-test-desktop-unit atom-test-desktop-property atom-test-app-lint",
     "verify-fast": "go -C .dev-tools run ./cmd/run-actions --root .. verify-static verify-unit",
@@ -43,6 +44,7 @@
     "verify-all": "go -C .dev-tools run ./cmd/ci-route --root .. --action verify-all --local-action verify-all-local",
     "verify-all-local": "go -C .dev-tools run ./cmd/run-actions --root .. verify-static verify-unit verify-instances-local",
     "ci-status": "gh run list --limit 5",
-    "ci-watch": "gh run watch --interval 30 --exit-status"
+    "ci-watch": "gh run watch --interval 30 --exit-status",
+    "ci-logs-sync": "go -C .dev-tools run ./cmd/ci-logs --root .."
   }
 }

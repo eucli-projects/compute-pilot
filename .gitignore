@@ -2,6 +2,7 @@
 management/
 
 # Local runtime state, secrets, outputs, and logs
+.ci-logs/
 data/
 .env
 *.local.json

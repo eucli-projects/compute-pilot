@@ -2,7 +2,7 @@
 
 # 开发、验证与云端 CI
 
-`compute-pilot` 对齐 `eucli-repo-base@0.1.0` 与 `eucli-test-base@0.8.0` 纯 Go 治理底座，按“**轻量本机秒跑（`verify-fast`）、重活 `verify-all` 默认走云端 CI、离线用 `verify-all-local` 兜底**”分层编排验证入口；所有动作以仓库根 `eucli-run.json` 为单一事实源（桌面端入口 `desktop/eucli-run.json` 保留发版契约并统一委托给根动作执行器）。
+`compute-pilot` 对齐 `eucli-repo-base@0.1.0` 与 `eucli-test-base@0.11.1` 纯 Go 治理底座，按“**轻量本机秒跑（`verify-fast`）、重活 `verify-all` 默认走云端 CI、离线用 `verify-all-local` 兜底**”分层编排验证入口；所有动作以仓库根 `eucli-run.json` 为单一事实源（桌面端入口 `desktop/eucli-run.json` 保留发版契约并统一委托给根动作执行器）。
 
 ## 动作分层（`eucli-run` / `cmd/run-actions`）
 
@@ -10,7 +10,7 @@ Windows、Linux 与 macOS 统一通过跨平台纯 Go 动作执行器（`.dev-to
 
 ```powershell
 # 轻量入口（默认本机运行）
-eucli-run run compute-pilot verify-static          # Go/桌面静态检查 + 密钥扫描 + 文档门禁 + SSOT/多栈Lint/超时基线 + 元自检 + 桌面版本检查
+eucli-run run compute-pilot verify-static          # 并行 verify-static-readonly（Go静态/密钥/文档/SSOT/多栈Lint/超时/造数目录基线/元自检/版本检查）后再串行桌面 atom-app-lint
 eucli-run run compute-pilot verify-unit            # Go 竞态单测 + .dev-tools 单测 + Rust 单测 + 桌面构建/单元/属性测试 + app-lint 自测
 eucli-run run compute-pilot verify-fast            # verify-static + verify-unit 组合快检
 eucli-run run compute-pilot testdata-list          # 列出确定性测试数据生成器（cmd/eucli-testdata）预设与主题
@@ -27,9 +27,10 @@ eucli-run run compute-pilot verify-all-local       # verify-static + verify-unit
 go -C .dev-tools run ./cmd/run-actions --root .. verify-fast
 go -C .dev-tools run ./cmd/run-actions --root .. verify-all-local
 
-# 只读 CI 查询（低频友好，严禁高频轮询）
+# 只读 CI 查询与日志归档（低频友好，严禁高频轮询）
 eucli-run run compute-pilot ci-status              # 查看最近 5 次云端 CI 状态
 eucli-run run compute-pilot ci-watch -- <id>       # 按 30 秒间隔跟踪指定 CI Run（透传退出码）
+eucli-run run compute-pilot ci-logs-sync           # 增量拉取最近 100 次云端测试与发版完整日志及耗时索引（cmd/ci-logs）
 ```
 
 所有 `atom-*` 底层原子均可单独直调；`verify-instances` 与 `verify-all` 经 [`.dev-tools/cmd/ci-route`](../.dev-tools/cmd/ci-route/README.md) 路由到云端 CI，内置防递归守卫（检测到 `GITHUB_ACTIONS=true` 或 `CI=true` 立即拦截），与 `.github/workflows/ci.yml` 互不嵌套。测试数据铺设见 [`.dev-tools/cmd/eucli-testdata`](../.dev-tools/cmd/eucli-testdata/README.md)，实机隔离验收细节见 [`.dev-tools/general-verification-tools/verify-inst-server`](../.dev-tools/general-verification-tools/verify-inst-server/README.md)。
@@ -43,5 +44,5 @@ eucli-run run compute-pilot ci-watch -- <id>       # 按 30 秒间隔跟踪指�
 - **Desktop Verify**：版本一致性校验、TypeScript 类型检查与严格类型感知 ESLint、桌面构建/单元/属性测试、`verify-app-lint` 自测，以及 Windows 平台桌面三项静态检查与 Rust 桌面壳单测。
 - **Build Go**：交叉构建并上传 `windows-x86_64`、`linux-x86_64`、`linux-aarch64` 三平台的 `compute-pilot` 与 `compute-pilotd` 二进制产物。
 
-<!-- edm-dep: eucli-run.json @ b8ad15a745c3 -->
+<!-- edm-dep: eucli-run.json @ e15dc17fd35e -->
 <!-- edm-dep: .github/workflows/ci.yml @ 9f67bfafb79c -->
